@@ -1,0 +1,5 @@
+{
+  "name": "green-audit",
+  "version": "0.1.0",
+  "description": "Green audit d'un ou plusieurs dépôts : scan de la stack et du type de projet, routage vers des skills spécialistes, score /100 et gaspillages classés."
+}

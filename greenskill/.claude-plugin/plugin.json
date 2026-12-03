@@ -1,0 +1,5 @@
+{
+  "name": "greenskill",
+  "version": "0.2.0",
+  "description": "Analyse green du code et de sa CI : usages de la stack, flux d'appels du front à la base, N+1 explicites et implicites, audit des pipelines, puis un jugement unique (gaspillage, justifié, à mesurer) et un inventaire des accès en base pour d'autres skills."
+}

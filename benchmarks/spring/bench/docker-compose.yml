@@ -1,0 +1,14 @@
+name: bench-spring  # noms des conteneurs et du réseau lus par measure.py
+services:
+  app:
+    build: {context: .., dockerfile: bench/Dockerfile}
+    environment:
+      SPRING_APPLICATION_JSON: '{"management.endpoints.web.exposure.include":"prometheus","management.metrics.distribution.percentiles-histogram.http.server.requests":true}'
+    volumes: ['data:/data']
+    ports: ['8080:8080']
+    cpus: 1
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes: ['./prometheus.yml:/etc/prometheus/prometheus.yml:ro']
+    ports: ['9091:9090']
+volumes: {data: {}}

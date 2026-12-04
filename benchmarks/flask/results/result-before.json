@@ -1,0 +1,34 @@
+{
+ "label": "before",
+ "requetes_http": 255,
+ "cpu_app_s": 26.93,
+ "cpu_db_s": 12.85,
+ "cpu_app_ms_par_req": 105.53,
+ "cpu_db_ms_par_req": 50.35,
+ "rss_app_mo": 57.9,
+ "k6_p95_ms": 747.1,
+ "k6_echecs": 0,
+ "k6_iterations_ratees": 0,
+ "par_route": {
+  "/api/articles": {
+   "req": 132,
+   "sql_par_req": 121.0,
+   "p95_ms": 499.7
+  },
+  "/api/articles/<slug>": {
+   "req": 39,
+   "sql_par_req": 9.0,
+   "p95_ms": 38.7
+  },
+  "/api/articles/<slug>/comments": {
+   "req": 47,
+   "sql_par_req": 18.9,
+   "p95_ms": 42.3
+  },
+  "/api/tags": {
+   "req": 37,
+   "sql_par_req": 1.0,
+   "p95_ms": 5.7
+  }
+ }
+}

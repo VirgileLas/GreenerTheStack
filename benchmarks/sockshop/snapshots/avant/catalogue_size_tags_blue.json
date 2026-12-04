@@ -1,0 +1,8 @@
+{
+ "chemin": "/catalogue/size?tags=blue",
+ "corps": {
+  "err": null,
+  "size": 380
+ },
+ "statut": 200
+}

@@ -1,5 +1,5 @@
 {
   "name": "greenerthestack",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Audit green d'un projet, du code à la CI : usages de la stack, flux du front à la base (N+1, N×M), pipelines CI de tous outils, tests Node.js, hygiène des dépôts. Un seul juge rend les verdicts (gaspillage, justifié, à mesurer), un score /100, et propose les corrections."
 }

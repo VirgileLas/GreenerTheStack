@@ -1,0 +1,13 @@
+{
+  "name": "greenerthestack",
+  "owner": {
+    "name": "VirgileLas"
+  },
+  "plugins": [
+    {
+      "name": "greenerthestack",
+      "source": "./greenerthestack",
+      "description": "Audit green d'un projet, du code à la CI : un juge, des sous-skills de faits (stack, flux, CI, tests, hygiène), verdicts, score /100 et corrections."
+    }
+  ]
+}

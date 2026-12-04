@@ -1,0 +1,38 @@
+{
+ "label": "after",
+ "rate": "4",
+ "requetes_http": 252,
+ "cpu_s": 5.74,
+ "cpu_ms_par_req": 22.81,
+ "mem_conteneur_mo": 333.2,
+ "k6_p95_ms": 19.2,
+ "k6_echecs": 0,
+ "k6_iterations_ratees": 0,
+ "par_route": {
+  "/articles": {
+   "req": 105,
+   "sql_par_req": 6.0,
+   "p95_ms": 20.8
+  },
+  "/articles/feed": {
+   "req": 38,
+   "sql_par_req": 6.0,
+   "p95_ms": 15.2
+  },
+  "/articles/{slug}": {
+   "req": 40,
+   "sql_par_req": 4.0,
+   "p95_ms": 12.8
+  },
+  "/articles/{slug}/comments": {
+   "req": 43,
+   "sql_par_req": 3.0,
+   "p95_ms": 14.4
+  },
+  "/tags": {
+   "req": 25,
+   "sql_par_req": 0.0,
+   "p95_ms": 8.1
+  }
+ }
+}

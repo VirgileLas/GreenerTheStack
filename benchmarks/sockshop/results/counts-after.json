@@ -1,0 +1,50 @@
+{
+ "GET /catalogue (accueil)": {
+  "mysql_par_appel": 3.0,
+  "lignes_lues_par_appel": 9887,
+  "mongo_par_appel": 0.0
+ },
+ "GET /catalogue (catégorie)": {
+  "mysql_par_appel": 3.0,
+  "lignes_lues_par_appel": 9887,
+  "mongo_par_appel": 0.0
+ },
+ "GET /catalogue?tags": {
+  "mysql_par_appel": 3.0,
+  "lignes_lues_par_appel": 9887,
+  "mongo_par_appel": 0.0
+ },
+ "GET /catalogue/size": {
+  "mysql_par_appel": 1.0,
+  "lignes_lues_par_appel": 9887,
+  "mongo_par_appel": 0.0
+ },
+ "GET /catalogue/{id}": {
+  "mysql_par_appel": 3.0,
+  "lignes_lues_par_appel": 3,
+  "mongo_par_appel": 0.0
+ },
+ "GET /tags": {
+  "mysql_par_appel": 1.0,
+  "lignes_lues_par_appel": 11,
+  "mongo_par_appel": 0.0
+ },
+ "GET /cart": {
+  "mysql_par_appel": 0.0,
+  "lignes_lues_par_appel": 0,
+  "mongo_par_appel": 9.0
+ },
+ "POST /cart (nouvel article)": {
+  "mysql_par_appel": 3.0,
+  "mongo_par_appel": 11.0
+ },
+ "POST /cart (article déjà présent)": {
+  "mysql_par_appel": 3.0,
+  "mongo_par_appel": 12.0
+ },
+ "barre de navigation (panier de 8)": {
+  "appels_api": 1,
+  "mysql_par_appel": 0.0,
+  "mongo_par_appel": 9.0
+ }
+}

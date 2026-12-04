@@ -1,0 +1,24 @@
+{
+ "ordre": 1,
+ "nom": "Flask RealWorld",
+ "taille": "Petit",
+ "depot": "https://github.com/gothinkster/flask-realworld-example-app",
+ "commit": "4b95fb2227dfeb5dd1a45d89b2bf48630b93fd28",
+ "etat": "archivé, dernier push septembre 2022",
+ "stack": "Python 3.7 · Flask 1.0 · SQLAlchemy 1.2 · marshmallow 2 · PostgreSQL 15",
+ "banc": "1 CPU pour l'app, Postgres séparé (CPU lu dans son cgroup), 200 utilisateurs, 2000 articles, ~30 000 favoris, ~15 000 commentaires",
+ "comparaison": {"avant": "result-before.json", "apres": "result-after.json", "debit": "4 req/s"},
+ "capacite": {"avant": "result-before-8rps.json", "apres": "result-after-8rps.json", "debit": "8 req/s"},
+ "cpu": ["cpu_app_ms_par_req", "cpu_db_ms_par_req"],
+ "routes": {"/api/articles": "Liste d'articles", "/api/articles/<slug>": "Un article", "/api/articles/<slug>/comments": "Commentaires", "/api/tags": "Tags"},
+ "extra_tuiles": [],
+ "corrections": [
+  "N+1 caché dans la sérialisation marshmallow de la liste : auteurs et tags chargés par lots (selectinload), compteurs de favoris et d'abonnements en 3 requêtes groupées pour toute la page",
+  "Commentaires : auteurs chargés par lots",
+  "Favoris : 3 requêtes à la fois lentes (produit cartésien) et fausses, corrigées (choix validé)",
+  "limit plafonné à 100, tags d'un nouvel article en une requête et une transaction",
+  "GET /api/tags en cache 60 s (Flask-Caching déjà présent)"
+ ],
+ "tests": "31 → 33 tests verts (+2 tests ajoutés qui échouent sur l'ancien code), 1 échec préexistant inchangé",
+ "verification": "7 instantanés JSON avant/après sur Postgres : identiques hors bugs corrigés (ordre des tags non garanti)"
+}

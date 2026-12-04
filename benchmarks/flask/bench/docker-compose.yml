@@ -1,0 +1,18 @@
+name: bench-flask  # noms des conteneurs et du réseau lus par measure.py
+services:
+  db:
+    image: postgres:15-alpine
+    environment: {POSTGRES_PASSWORD: bench, POSTGRES_DB: conduit}
+  app:
+    build: .
+    depends_on: [db]
+    environment:
+      DATABASE_URL: postgresql://postgres:bench@db/conduit
+      CONDUIT_SECRET: bench-secret
+    volumes: ['../flask-realworld-example-app:/app:ro', '.:/bench:ro']
+    ports: ['8000:8000']
+    cpus: 1
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes: ['./prometheus.yml:/etc/prometheus/prometheus.yml:ro']
+    ports: ['9090:9090']

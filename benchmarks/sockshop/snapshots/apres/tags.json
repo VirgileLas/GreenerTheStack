@@ -1,0 +1,20 @@
+{
+ "chemin": "/tags",
+ "corps": {
+  "err": null,
+  "tags": [
+   "brown",
+   "geek",
+   "formal",
+   "blue",
+   "skin",
+   "red",
+   "action",
+   "sport",
+   "black",
+   "magic",
+   "green"
+  ]
+ },
+ "statut": 200
+}

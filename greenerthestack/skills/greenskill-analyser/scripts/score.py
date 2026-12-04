@@ -25,9 +25,9 @@ PRIO = {"P1": 0, "P2": 1, "P3": 2}
 LEVELS = [(85, "Exemplaire"), (70, "Solide"), (50, "À consolider"), (30, "Fragile"), (0, "Critique")]
 
 
-RULE_HEAD = re.compile(r"^## ((?:COM|JS|PY|JAVA|CS)-\d+) · (.+?) · .*detect\.py : (?:oui|partiel)", re.M)
+RULE_HEAD = re.compile(r"^## ((?:COM|JS|PY|JAVA|CS|GO)-\d+) · (.+?) · .*detect\.py : (?:oui|partiel)", re.M)
 LANG_REF = {"JavaScript": "javascript.md", "TypeScript": "javascript.md", "Python": "python.md", "Java": "java.md",
-            "C#": "csharp.md"}
+            "C#": "csharp.md", "Go": "go.md"}
 REFS = Path(__file__).resolve().parent.parent / "references"
 
 

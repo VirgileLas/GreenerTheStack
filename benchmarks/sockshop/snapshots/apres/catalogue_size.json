@@ -1,0 +1,8 @@
+{
+ "chemin": "/catalogue/size",
+ "corps": {
+  "err": null,
+  "size": 2010
+ },
+ "statut": 200
+}

@@ -1,0 +1,54 @@
+{
+ "chemin": "/cart?custId=c7",
+ "corps": [
+  {
+   "id": "6b12237b4c0e39efb3e2ba83",
+   "itemId": "sock-0050",
+   "quantity": 1,
+   "unitPrice": 15.99
+  },
+  {
+   "id": "6b12237b4c0e39efb3e2ba84",
+   "itemId": "sock-0181",
+   "quantity": 2,
+   "unitPrice": 26.99
+  },
+  {
+   "id": "6b12237b4c0e39efb3e2ba85",
+   "itemId": "sock-0312",
+   "quantity": 3,
+   "unitPrice": 37.99
+  },
+  {
+   "id": "6b12237b4c0e39efb3e2ba86",
+   "itemId": "sock-0443",
+   "quantity": 1,
+   "unitPrice": 8.99
+  },
+  {
+   "id": "6b12237b4c0e39efb3e2ba87",
+   "itemId": "sock-0574",
+   "quantity": 2,
+   "unitPrice": 19.99
+  },
+  {
+   "id": "6b12237b4c0e39efb3e2ba88",
+   "itemId": "sock-0705",
+   "quantity": 3,
+   "unitPrice": 30.99
+  },
+  {
+   "id": "6b12237b4c0e39efb3e2ba89",
+   "itemId": "sock-0836",
+   "quantity": 1,
+   "unitPrice": 41.99
+  },
+  {
+   "id": "6b12237b4c0e39efb3e2ba8a",
+   "itemId": "sock-0967",
+   "quantity": 2,
+   "unitPrice": 12.99
+  }
+ ],
+ "statut": 200
+}

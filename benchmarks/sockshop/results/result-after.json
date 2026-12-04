@@ -1,0 +1,58 @@
+{
+ "label": "after",
+ "rate": "6",
+ "pages_vues": 720,
+ "appels_api": 2050,
+ "appels_api_par_page": 2.85,
+ "cpu_ms_par_page": 52.81,
+ "cpu_brut_ms_par_page": 56.9,
+ "cpu_repos_ms_par_s": {
+  "front-end": 2.0,
+  "catalogue": 0.4,
+  "carts": 3.1,
+  "catalogue-db": 9.0,
+  "carts-db": 8.8
+ },
+ "cpu_front_end_ms": 12.22,
+ "cpu_catalogue_ms": 1.97,
+ "cpu_carts_ms": 20.13,
+ "cpu_catalogue_db_ms": 14.73,
+ "cpu_carts_db_ms": 3.76,
+ "mysql_par_page": 4.52,
+ "mongo_par_page": 11.05,
+ "k6_p95_ms": 57.5,
+ "k6_echecs": 0,
+ "k6_iterations_ratees": 0,
+ "par_route": {
+  "GET /cart": {
+   "req": 720,
+   "p95_ms": 26.8,
+   "sql_par_req": 9.0
+  },
+  "GET /catalogue/{id}": {
+   "req": 168,
+   "p95_ms": 50.5,
+   "sql_par_req": 3.0
+  },
+  "GET /catalogue": {
+   "req": 607,
+   "p95_ms": 57.1,
+   "sql_par_req": 3.0
+  },
+  "GET /catalogue/size": {
+   "req": 221,
+   "p95_ms": 68.7,
+   "sql_par_req": 1.0
+  },
+  "GET /tags": {
+   "req": 221,
+   "p95_ms": 49.4,
+   "sql_par_req": 1.0
+  },
+  "POST /cart": {
+   "req": 113,
+   "p95_ms": 30.9,
+   "sql_par_req": 14.0
+  }
+ }
+}

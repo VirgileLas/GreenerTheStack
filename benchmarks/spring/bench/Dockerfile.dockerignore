@@ -1,0 +1,6 @@
+**/.git
+**/build
+**/.gradle
+**/dev.db
+results
+snapshots

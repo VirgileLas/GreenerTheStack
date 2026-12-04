@@ -1,0 +1,147 @@
+diff --git a/src/main/java/io/spring/application/TagsQueryService.java b/src/main/java/io/spring/application/TagsQueryService.java
+index 12e0790..a53c5fc 100644
+--- a/src/main/java/io/spring/application/TagsQueryService.java
++++ b/src/main/java/io/spring/application/TagsQueryService.java
+@@ -2,15 +2,23 @@ package io.spring.application;
+ 
+ import io.spring.infrastructure.mybatis.readservice.TagReadService;
+ import java.util.List;
+-import lombok.AllArgsConstructor;
++import lombok.RequiredArgsConstructor;
+ import org.springframework.stereotype.Service;
+ 
+ @Service
+-@AllArgsConstructor
++@RequiredArgsConstructor
+ public class TagsQueryService {
+-  private TagReadService tagReadService;
++  private static final long TTL_MS = 60_000; // un nouveau tag apparaît sous 60 s au plus (accepté)
++  private final TagReadService tagReadService;
++  private volatile List<String> cached;
++  private volatile long expiresAt;
+ 
+   public List<String> allTags() {
+-    return tagReadService.all();
++    long now = System.currentTimeMillis();
++    if (cached == null || now > expiresAt) {
++      cached = tagReadService.all();
++      expiresAt = now + TTL_MS;
++    }
++    return cached;
+   }
+ }
+diff --git a/src/main/java/io/spring/graphql/ProfileDatafetcher.java b/src/main/java/io/spring/graphql/ProfileDatafetcher.java
+index 989b77b..91e5eed 100644
+--- a/src/main/java/io/spring/graphql/ProfileDatafetcher.java
++++ b/src/main/java/io/spring/graphql/ProfileDatafetcher.java
+@@ -38,14 +38,15 @@ public class ProfileDatafetcher {
+   public Profile getAuthor(DataFetchingEnvironment dataFetchingEnvironment) {
+     Map<String, ArticleData> map = dataFetchingEnvironment.getLocalContext();
+     Article article = dataFetchingEnvironment.getSource();
+-    return queryProfile(map.get(article.getSlug()).getProfileData().getUsername());
++    // profil déjà chargé en lot avec l'article (following compris) : pas de requête par article
++    return toProfile(map.get(article.getSlug()).getProfileData());
+   }
+ 
+   @DgsData(parentType = COMMENT.TYPE_NAME, field = COMMENT.Author)
+   public Profile getCommentAuthor(DataFetchingEnvironment dataFetchingEnvironment) {
+     Comment comment = dataFetchingEnvironment.getSource();
+     Map<String, CommentData> map = dataFetchingEnvironment.getLocalContext();
+-    return queryProfile(map.get(comment.getId()).getProfileData().getUsername());
++    return toProfile(map.get(comment.getId()).getProfileData());
+   }
+ 
+   @DgsData(parentType = DgsConstants.QUERY_TYPE, field = QUERY.Profile)
+@@ -61,6 +62,10 @@ public class ProfileDatafetcher {
+         profileQueryService
+             .findByUsername(username, current)
+             .orElseThrow(ResourceNotFoundException::new);
++    return toProfile(profileData);
++  }
++
++  private static Profile toProfile(ProfileData profileData) {
+     return Profile.newBuilder()
+         .username(profileData.getUsername())
+         .bio(profileData.getBio())
+diff --git a/src/main/resources/application.properties b/src/main/resources/application.properties
+index 7c1947f..a839e10 100644
+--- a/src/main/resources/application.properties
++++ b/src/main/resources/application.properties
+@@ -16,5 +16,3 @@ mybatis.configuration.use-generated-keys=true
+ mybatis.type-handlers-package=io.spring.infrastructure.mybatis
+ mybatis.mapper-locations=mapper/*.xml
+ 
+-logging.level.io.spring.infrastructure.mybatis.readservice.ArticleReadService=DEBUG
+-logging.level.io.spring.infrastructure.mybatis.mapper=DEBUG
+diff --git a/src/main/resources/mapper/ArticleReadService.xml b/src/main/resources/mapper/ArticleReadService.xml
+index f0b84ce..5cd2d4f 100644
+--- a/src/main/resources/mapper/ArticleReadService.xml
++++ b/src/main/resources/mapper/ArticleReadService.xml
+@@ -24,16 +24,26 @@
+         left join tags T on T.id = AT.tag_id
+         left join users U on U.id = A.user_id
+     </sql>
++    <!-- jointures seulement pour les filtres demandés : sans filtre, plus de lignes multipliées par tags × favoris -->
++    <sql id="filterJoins">
++        <if test="tag != null">
++        left join article_tags AT on A.id = AT.article_id
++        left join tags T on T.id = AT.tag_id
++        </if>
++        <if test="author != null">
++        left join users AU on AU.id = A.user_id
++        </if>
++        <if test="favoritedBy != null">
++        left join article_favorites AF on AF.article_id = A.id
++        left join users AFU on AFU.id = AF.user_id
++        </if>
++    </sql>
+     <sql id="selectArticleIds">
+         select
+         DISTINCT(A.id) articleId, A.created_at
+         from
+         articles A
+-        left join article_tags AT on A.id = AT.article_id
+-        left join tags T on T.id = AT.tag_id
+-        left join article_favorites AF on AF.article_id = A.id
+-        left join users AU on AU.id = A.user_id
+-        left join users AFU on AFU.id = AF.user_id
++        <include refid="filterJoins"/>
+     </sql>
+ 
+     <select id="findById" resultMap="transfer.data.articleData">
+@@ -65,11 +75,7 @@
+         count(DISTINCT A.id)
+         from
+         articles A
+-        left join article_tags AT on A.id = AT.article_id
+-        left join tags T on T.id = AT.tag_id
+-        left join article_favorites AF on AF.article_id = A.id
+-        left join users AU on AU.id = A.user_id
+-        left join users AFU on AFU.id = AF.user_id
++        <include refid="filterJoins"/>
+         <where>
+             <if test="tag != null">
+                 T.name = #{tag}
+@@ -96,6 +102,7 @@
+         <foreach index="index" collection="authors" item="id" open="(" separator="," close=")">
+             #{id}
+         </foreach>
++        order by A.created_at desc
+         limit #{page.offset}, #{page.limit}
+     </select>
+     <select id="countFeedSize" resultType="java.lang.Integer">
+diff --git a/src/main/resources/db/migration/V2__green_indexes.sql b/src/main/resources/db/migration/V2__green_indexes.sql
+new file mode 100644
+index 0000000..eb96db9
+--- /dev/null
++++ b/src/main/resources/db/migration/V2__green_indexes.sql
+@@ -0,0 +1,9 @@
++-- Index des jointures et filtres des lectures (green audit) : sans eux, chaque page parcourt les tables entières.
++create index if not exists idx_articles_user_id on articles(user_id);
++create index if not exists idx_articles_created_at on articles(created_at);
++create index if not exists idx_article_tags_article_id on article_tags(article_id);
++create index if not exists idx_article_tags_tag_id on article_tags(tag_id);
++create index if not exists idx_tags_name on tags(name);
++create index if not exists idx_article_favorites_user_id on article_favorites(user_id);
++create index if not exists idx_follows_user_follow on follows(user_id, follow_id);
++create index if not exists idx_comments_article_created on comments(article_id, created_at);

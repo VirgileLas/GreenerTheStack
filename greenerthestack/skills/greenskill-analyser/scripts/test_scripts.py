@@ -116,4 +116,9 @@ out = []
 compare({"l": [{"id": 1, "t": 5}]}, {"l": [{"id": 1, "t": 6}]}, "", {"t"}, out)
 assert out == [], out
 
+# tout langage analysé par greenskill (scan.CODE_LANGS) a sa fiche dans le score (sinon : runtime à 100 sans ses règles)
+from scan import CODE_LANGS  # noqa: E402
+from score import LANG_REF  # noqa: E402
+assert CODE_LANGS <= set(LANG_REF), CODE_LANGS - set(LANG_REF)
+
 print("ok")

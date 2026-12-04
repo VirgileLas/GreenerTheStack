@@ -1,0 +1,229 @@
+diff --git a/conduit/articles/models.py b/conduit/articles/models.py
+index 69b2267..c692279 100644
+--- a/conduit/articles/models.py
++++ b/conduit/articles/models.py
+@@ -86,7 +86,8 @@ class Article(SurrogatePK, Model):
+         return False
+ 
+     def is_favourite(self, profile):
+-        return bool(self.query.filter(favoriter_assoc.c.favoriter == profile.id).count())
++        # bornée à cet article : l'ancienne requête (Article.query sans jointure) comptait le produit cartésien
++        return self.favoriters.filter(UserProfile.id == profile.id).first() is not None
+ 
+     def add_tag(self, tag):
+         if tag not in self.tagList:
+@@ -102,11 +103,14 @@ class Article(SurrogatePK, Model):
+ 
+     @property
+     def favoritesCount(self):
+-        return len(self.favoriters.all())
++        if '_favorites_count' in self.__dict__:  # préchargé pour toute la page (articles/views.py:_prefetch)
++            return self._favorites_count
++        return self.favoriters.count()
+ 
+     @property
+     def favorited(self):
++        if '_favorited' in self.__dict__:
++            return self._favorited
+         if current_user:
+-            profile = current_user.profile
+-            return self.query.join(Article.favoriters).filter(UserProfile.id == profile.id).count() == 1
++            return self.is_favourite(current_user.profile)
+         return False
+diff --git a/conduit/articles/views.py b/conduit/articles/views.py
+index 1866ee7..a895a48 100644
+--- a/conduit/articles/views.py
++++ b/conduit/articles/views.py
+@@ -6,14 +6,54 @@ from flask import Blueprint, jsonify
+ from flask_apispec import marshal_with, use_kwargs
+ from flask_jwt_extended import current_user, jwt_required, jwt_optional
+ from marshmallow import fields
++from sqlalchemy import func
++from sqlalchemy.orm import selectinload
+ 
++from conduit.database import db
+ from conduit.exceptions import InvalidUsage
++from conduit.extensions import cache
++from conduit.profile.models import UserProfile, followers_assoc
+ from conduit.user.models import User
+-from .models import Article, Tags, Comment
++from .models import Article, Tags, Comment, favoriter_assoc
+ from .serializers import (article_schema, articles_schema, comment_schema,
+                           comments_schema)
+ 
+ blueprint = Blueprint('articles', __name__)
++MAX_LIMIT = 100
++
++
++def _prefetch_following(profiles):
++    """Drapeau `following` de chaque profil en 1 requête au lieu d'un COUNT par profil sérialisé."""
++    fol = set()
++    if current_user and profiles:
++        fol = {r for r, in db.session.query(followers_assoc.c.followed_by).filter(
++            followers_assoc.c.follower == current_user.profile.id,
++            followers_assoc.c.followed_by.in_({p.id for p in profiles}))}
++    for p in profiles:
++        p._following = p.id in fol
++
++
++def _prefetch(articles):
++    """Compteurs et drapeaux de la page en 3 requêtes au lieu de 3 par article (N+1 du sérialiseur)."""
++    ids = [a.id for a in articles]
++    if not ids:
++        return articles
++    counts = dict(db.session.query(favoriter_assoc.c.favorited_article, func.count())
++                  .filter(favoriter_assoc.c.favorited_article.in_(ids))
++                  .group_by(favoriter_assoc.c.favorited_article))
++    fav = set()
++    if current_user:
++        fav = {r for r, in db.session.query(favoriter_assoc.c.favorited_article).filter(
++            favoriter_assoc.c.favoriter == current_user.profile.id, favoriter_assoc.c.favorited_article.in_(ids))}
++    for a in articles:
++        a._favorites_count = counts.get(a.id, 0)
++        a._favorited = a.id in fav
++    _prefetch_following([a.author for a in articles])
++    return articles
++
++
++# auteur, son compte et ses tags chargés par lots (SELECT … IN), sans changer la requête principale ni son ordre
++ARTICLE_LOAD = (selectinload(Article.author).selectinload(UserProfile.user), selectinload(Article.tagList))
+ 
+ 
+ ##########
+@@ -26,14 +66,15 @@ blueprint = Blueprint('articles', __name__)
+              'favorited': fields.Str(), 'limit': fields.Int(), 'offset': fields.Int()})
+ @marshal_with(articles_schema)
+ def get_articles(tag=None, author=None, favorited=None, limit=20, offset=0):
+-    res = Article.query
++    res = Article.query.options(*ARTICLE_LOAD)
+     if tag:
+         res = res.filter(Article.tagList.any(Tags.tagname == tag))
+     if author:
+         res = res.join(Article.author).join(User).filter(User.username == author)
+     if favorited:
+-        res = res.join(Article.favoriters).filter(User.username == favorited)
+-    return res.offset(offset).limit(limit).all()
++        # EXISTS : l'ancien join ne reliait pas users à userprofile (produit cartésien, filtre sans effet)
++        res = res.filter(Article.favoriters.any(UserProfile.user.has(User.username == favorited)))
++    return _prefetch(res.offset(offset).limit(min(limit, MAX_LIMIT)).all())
+ 
+ 
+ @blueprint.route('/api/articles', methods=('POST',))
+@@ -44,12 +85,10 @@ def make_article(body, title, description, tagList=None):
+     article = Article(title=title, description=description, body=body,
+                       author=current_user.profile)
+     if tagList is not None:
++        # une requête pour tous les tags ; les nouveaux partent dans le même commit que l'article
++        known = {t.tagname: t for t in Tags.query.filter(Tags.tagname.in_(tagList))}
+         for tag in tagList:
+-            mtag = Tags.query.filter_by(tagname=tag).first()
+-            if not mtag:
+-                mtag = Tags(tag)
+-                mtag.save()
+-            article.add_tag(mtag)
++            article.add_tag(known.get(tag) or known.setdefault(tag, Tags(tag)))
+     article.save()
+     return article
+ 
+@@ -116,8 +155,8 @@ def unfavorite_an_article(slug):
+ @use_kwargs({'limit': fields.Int(), 'offset': fields.Int()})
+ @marshal_with(articles_schema)
+ def articles_feed(limit=20, offset=0):
+-    return Article.query.join(current_user.profile.follows). \
+-        order_by(Article.createdAt.desc()).offset(offset).limit(limit).all()
++    return _prefetch(Article.query.options(*ARTICLE_LOAD).join(current_user.profile.follows).
++                     order_by(Article.createdAt.desc()).offset(offset).limit(min(limit, MAX_LIMIT)).all())
+ 
+ 
+ ######
+@@ -125,8 +164,9 @@ def articles_feed(limit=20, offset=0):
+ ######
+ 
+ @blueprint.route('/api/tags', methods=('GET',))
++@cache.cached(timeout=60)  # un nouveau tag apparaît sous 60 s au plus (accepté)
+ def get_tags():
+-    return jsonify({'tags': [tag.tagname for tag in Tags.query.all()]})
++    return jsonify({'tags': [name for name, in db.session.query(Tags.tagname)]})
+ 
+ 
+ ##########
+@@ -140,7 +180,9 @@ def get_comments(slug):
+     article = Article.query.filter_by(slug=slug).first()
+     if not article:
+         raise InvalidUsage.article_not_found()
+-    return article.comments
++    comments = article.comments.options(selectinload(Comment.author).selectinload(UserProfile.user)).all()
++    _prefetch_following([c.author for c in comments])
++    return comments
+ 
+ 
+ @blueprint.route('/api/articles/<slug>/comments', methods=('POST',))
+diff --git a/conduit/profile/models.py b/conduit/profile/models.py
+index 6f9bbea..46bdc8d 100644
+--- a/conduit/profile/models.py
++++ b/conduit/profile/models.py
+@@ -44,6 +44,8 @@ class UserProfile(Model, SurrogatePK):
+ 
+     @property
+     def following(self):
++        if '_following' in self.__dict__:  # préchargé pour toute la page (articles/views.py:_prefetch)
++            return self._following
+         if current_user:
+             return current_user.profile.is_following(self)
+         return False
+diff --git a/tests/test_green.py b/tests/test_green.py
+new file mode 100644
+index 0000000..1daa570
+--- /dev/null
++++ b/tests/test_green.py
+@@ -0,0 +1,50 @@
++# coding: utf-8
++"""Favoris justes et nombre de requêtes SQL constant sur la liste d'articles (green audit)."""
++from flask import url_for
++from sqlalchemy import event
++
++from conduit.database import db
++
++
++def _login(testapp, user):
++    resp = testapp.post_json(url_for('user.login_user'), {'user': {'email': user.email, 'password': 'myprecious'}})
++    return {'Authorization': 'Token {}'.format(resp.json['user']['token'])}
++
++
++def _post(testapp, h, i):
++    return testapp.post_json(url_for('articles.make_article'), {'article': {
++        'title': 'green {}'.format(i), 'description': 'd', 'body': 'b', 'tagList': ['a', 'b', 'a']}},
++        headers=h).json['article']['slug']
++
++
++def _queries(testapp, h):
++    n = []
++    listen = lambda *a: n.append(1)  # noqa: E731
++    event.listen(db.engine, 'before_cursor_execute', listen)
++    resp = testapp.get(url_for('articles.get_articles'), headers=h)
++    event.remove(db.engine, 'before_cursor_execute', listen)
++    return len(n), resp.json['articles']
++
++
++class TestGreen:
++
++    def test_favorites_are_per_article(self, testapp, user):
++        h = _login(testapp, user.get())
++        s1, s2, _ = [_post(testapp, h, i) for i in range(3)]
++        testapp.post(url_for('articles.favorite_an_article', slug=s1), headers=h)
++        resp = testapp.post(url_for('articles.favorite_an_article', slug=s2), headers=h)
++        assert resp.json['article']['favoritesCount'] == 1  # ancien is_favourite : déjà « favori » → rien ajouté
++        arts = {a['slug']: a for a in testapp.get(url_for('articles.get_articles'), headers=h).json['articles']}
++        assert [arts[s]['favorited'] for s in sorted(arts)] == [True, True, False]
++        assert [arts[s]['favoritesCount'] for s in sorted(arts)] == [1, 1, 0]
++        assert sorted(arts[s1]['tagList']) == ['a', 'b']  # tag en double dans la requête : une seule fois
++
++    def test_article_list_query_count_is_constant(self, testapp, user):
++        h = _login(testapp, user.get())
++        _post(testapp, h, 0)
++        few, arts = _queries(testapp, h)
++        for i in range(1, 6):
++            _post(testapp, h, i)
++        many, arts = _queries(testapp, h)
++        assert len(arts) == 6
++        assert many == few  # N+1 du sérialiseur : l'ancien code faisait ~6 requêtes de plus par article

@@ -1,0 +1,84 @@
+{
+ "chemin": "/catalogue?size=5",
+ "corps": [
+  {
+   "count": 1,
+   "description": "Socks fit for a Messiah. You too can experience walking in water with these special edition beauties. Each hole is lovingly proggled to leave smooth edges. The only sock approved by a higher power.",
+   "id": "03fef6ac-1896-4ce8-bd69-b798f85c6e0b",
+   "imageUrl": [
+    "/catalogue/images/holy_1.jpeg",
+    "/catalogue/images/holy_2.jpeg"
+   ],
+   "name": "Holy",
+   "price": 99.99,
+   "tag": [
+    "action",
+    "magic"
+   ]
+  },
+  {
+   "count": 438,
+   "description": "proident occaecat irure et excepteur labore minim nisi amet irure",
+   "id": "3395a43e-2d88-40de-b95f-e00e1502085b",
+   "imageUrl": [
+    "/catalogue/images/colourful_socks.jpg",
+    "/catalogue/images/colourful_socks.jpg"
+   ],
+   "name": "Colourful",
+   "price": 18,
+   "tag": [
+    "blue",
+    "brown"
+   ]
+  },
+  {
+   "count": 820,
+   "description": "Ready for action. Engineers: be ready to smash that next bug! Be ready, with these super-action-sport-masterpieces. This particular engineer was chased away from the office with a stick.",
+   "id": "510a0d7e-8e83-4193-b483-e27e09ddc34d",
+   "imageUrl": [
+    "/catalogue/images/puma_1.jpeg",
+    "/catalogue/images/puma_2.jpeg"
+   ],
+   "name": "SuperSport XL",
+   "price": 15,
+   "tag": [
+    "formal",
+    "black",
+    "sport"
+   ]
+  },
+  {
+   "count": 33,
+   "description": "Limited issue Weave socks.",
+   "id": "6d62d909-f957-430e-8689-b5129c0bb75e",
+   "imageUrl": [
+    "/catalogue/images/weave1.jpg",
+    "/catalogue/images/weave2.jpg"
+   ],
+   "name": "Weave special",
+   "price": 17.15,
+   "tag": [
+    "black",
+    "geek"
+   ]
+  },
+  {
+   "count": 738,
+   "description": "A mature sock, crossed, with an air of nonchalance.",
+   "id": "808a2de1-1aaa-4c25-a9b9-6612e8f29a38",
+   "imageUrl": [
+    "/catalogue/images/cross_1.jpeg",
+    "/catalogue/images/cross_2.jpeg"
+   ],
+   "name": "Crossed",
+   "price": 17.32,
+   "tag": [
+    "action",
+    "red",
+    "blue",
+    "formal"
+   ]
+  }
+ ],
+ "statut": 200
+}

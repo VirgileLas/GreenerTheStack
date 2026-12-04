@@ -1,0 +1,24 @@
+{
+ "ordre": 2,
+ "nom": "Spring Boot RealWorld",
+ "taille": "Moyen",
+ "depot": "https://github.com/gothinkster/spring-boot-realworld-example-app",
+ "commit": "ee17e31aafe733d98c4853c8b9a74d7f2f6c924a",
+ "etat": "non archivé, dernier push juillet 2024",
+ "stack": "Java 11 · Spring Boot 2.6 · MyBatis · SQLite · GraphQL Netflix DGS",
+ "banc": "1 CPU pour l'app (SQLite tourne dans la JVM : CPU app + base), JVM chauffée 30 s avant chaque mesure, même jeu de données que Flask",
+ "comparaison": {"avant": "result-before.json", "etape": "result-after-code.json", "apres": "result-after.json", "debit": "4 req/s"},
+ "capacite": {"avant": "result-before-12rps.json", "apres": "result-after-12rps.json", "debit": "12 req/s"},
+ "cpu": ["cpu_ms_par_req"],
+ "routes": {"/articles": "Liste d'articles", "/articles/feed": "Feed", "/articles/{slug}": "Un article", "/articles/{slug}/comments": "Commentaires", "/tags": "Tags"},
+ "extra_tuiles": [{"titre": "Requêtes SQL, une requête GraphQL", "avant": 391, "apres": 43, "unite": "", "note": "20 articles × 5 commentaires, réponse identique à l'octet près"}],
+ "corrections": [
+  "Liste d'articles : les 5 jointures ne sont faites que si leur filtre est demandé (−55 % de CPU à elle seule)",
+  "Migration Flyway V2__green_indexes.sql : 8 index sur les colonnes de jointure, de filtre et de tri",
+  "Logs DEBUG de MyBatis retirés du profil par défaut",
+  "GraphQL : l'auteur d'un article ou d'un commentaire n'est plus rechargé élément par élément",
+  "GET /tags en cache 60 s ; feed trié par date décroissante (choix validé)"
+ ],
+ "tests": "68/68 tests verts avant et après",
+ "verification": "9 instantanés REST et 1 GraphQL identiques à l'octet près après les corrections de code ; avec les index, /tags change d'ordre et /feed est trié (choix assumé)"
+}

@@ -1,0 +1,190 @@
+{
+    "metrics": {
+        "http_req_duration{name:GET /catalogue}": {
+            "avg": 44.573291607843174,
+            "p(95)": 84.2367560999999,
+            "max": 637.806152,
+            "thresholds": {
+                "max>=0": false
+            }
+        },
+        "http_reqs": {
+            "count": 8023,
+            "rate": 66.73305948542054
+        },
+        "http_req_receiving": {
+            "avg": 16.66300897569495,
+            "p(95)": 41.5344833,
+            "max": 115.114833
+        },
+        "http_req_duration{name:GET /cart}": {
+            "avg": 22.51379313453536,
+            "p(95)": 53.454792,
+            "max": 611.664694,
+            "thresholds": {
+                "max>=0": false
+            }
+        },
+        "http_req_duration{expected_response:true}": {
+            "max": 637.806152,
+            "avg": 33.02087877851172,
+            "p(95)": 67.40938729999998
+        },
+        "http_req_duration{name:GET /catalogue/{id}}": {
+            "avg": 31.377146626115167,
+            "p(95)": 64.30575019999999,
+            "max": 343.909277,
+            "thresholds": {
+                "max>=0": false
+            }
+        },
+        "http_reqs{name:GET /catalogue}": {
+            "count": 612,
+            "rate": 5.090444024065483,
+            "thresholds": {
+                "count>=0": false
+            }
+        },
+        "http_req_duration": {
+            "avg": 33.02087877851172,
+            "p(95)": 67.40938729999998,
+            "max": 637.806152
+        },
+        "http_reqs{name:POST /cart}": {
+            "count": 109,
+            "rate": 0.9066313702992445,
+            "thresholds": {
+                "count>=0": false
+            }
+        },
+        "http_req_tls_handshaking": {
+            "p(95)": 0,
+            "max": 0,
+            "avg": 0
+        },
+        "http_reqs{name:GET /catalogue/{id}}": {
+            "count": 6165,
+            "rate": 51.27873759536553,
+            "thresholds": {
+                "count>=0": false
+            }
+        },
+        "http_req_blocked": {
+            "avg": 0.2950822997631815,
+            "p(95)": 0.7727871999999998,
+            "max": 33.02725
+        },
+        "http_req_duration{name:POST /cart}": {
+            "avg": 51.12413344036697,
+            "p(95)": 131.49393299999994,
+            "max": 288.220208,
+            "thresholds": {
+                "max>=0": false
+            }
+        },
+        "vus": {
+            "min": 0,
+            "max": 6,
+            "value": 1
+        },
+        "checks": {
+            "fails": 0,
+            "passes": 8023,
+            "value": 1
+        },
+        "http_req_connecting": {
+            "p(95)": 0.6024041999999997,
+            "max": 32.923792,
+            "avg": 0.2286102739623584
+        },
+        "iterations": {
+            "count": 721,
+            "rate": 5.997075394364727
+        },
+        "http_req_duration{name:GET /tags}": {
+            "avg": 47.83089422596156,
+            "p(95)": 56.462620949999994,
+            "max": 289.610834,
+            "thresholds": {
+                "max>=0": false
+            }
+        },
+        "iteration_duration": {
+            "avg": 183.57047615117878,
+            "p(95)": 356.6605,
+            "max": 1160.654417
+        },
+        "http_reqs{name:GET /catalogue/size}": {
+            "count": 208,
+            "rate": 1.7300855506627786,
+            "thresholds": {
+                "count>=0": false
+            }
+        },
+        "vus_max": {
+            "value": 100,
+            "min": 100,
+            "max": 100
+        },
+        "http_req_sending": {
+            "p(95)": 0.13362939999999987,
+            "max": 15.560625,
+            "avg": 0.06548015630063585
+        },
+        "data_sent": {
+            "count": 800070,
+            "rate": 6654.7574351863905
+        },
+        "data_received": {
+            "count": 3859905,
+            "rate": 32105.605131879864
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 8023,
+            "value": 0
+        },
+        "http_req_duration{name:GET /catalogue/size}": {
+            "avg": 59.87377707692306,
+            "p(95)": 77.58005,
+            "max": 207.345667,
+            "thresholds": {
+                "max>=0": false
+            }
+        },
+        "http_reqs{name:GET /cart}": {
+            "count": 721,
+            "rate": 5.997075394364727,
+            "thresholds": {
+                "count>=0": false
+            }
+        },
+        "http_reqs{name:GET /tags}": {
+            "count": 208,
+            "rate": 1.7300855506627786,
+            "thresholds": {
+                "count>=0": false
+            }
+        },
+        "http_req_waiting": {
+            "p(95)": 46.26456249999999,
+            "max": 635.184444,
+            "avg": 16.292389646516263
+        }
+    },
+    "root_group": {
+        "groups": {},
+        "checks": {
+                "2xx": {
+                    "fails": 0,
+                    "name": "2xx",
+                    "path": "::2xx",
+                    "id": "67e352a901723dd785c9b2fe7ab99432",
+                    "passes": 8023
+                }
+            },
+        "name": "",
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e"
+    }
+}

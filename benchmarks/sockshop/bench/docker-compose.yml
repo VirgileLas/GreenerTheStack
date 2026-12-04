@@ -1,0 +1,23 @@
+# Banc Sock Shop : les 3 services du parcours catalogue + panier et leurs 2 bases, 1 CPU par service.
+# TAG=before|after choisit les images. MySQL 5.7 et Mongo 3.4 d'origine n'existent pas en arm64 : MySQL 8.0 et Mongo 4.4.
+services:
+  front-end:
+    image: sockbench-front:${TAG:-before}
+    environment: {NODE_ENV: development}   # active ?custId= (helpers/index.js:104) pour viser les paniers du seed
+    ports: ['8079:8079']
+    cpus: 1
+  catalogue:
+    image: sockbench-catalogue:${TAG:-before}
+    ports: ['8081:80']
+    cpus: 1
+  catalogue-db:
+    image: mysql:8.0
+    command: ['--default-authentication-plugin=mysql_native_password']
+    environment: {MYSQL_ALLOW_EMPTY_PASSWORD: 'true', MYSQL_DATABASE: socksdb}
+    volumes: ['../sockshop/catalogue/docker/catalogue-db/data/dump.sql:/docker-entrypoint-initdb.d/1-dump.sql:ro', './seed.sql:/docker-entrypoint-initdb.d/2-seed.sql:ro']
+  carts:
+    image: sockbench-carts:${TAG:-before}
+    ports: ['8082:80']
+    cpus: 1
+  carts-db:
+    image: mongo:4.4.15

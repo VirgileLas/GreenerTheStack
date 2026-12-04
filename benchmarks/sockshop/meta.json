@@ -1,0 +1,70 @@
+{
+ "ordre": 3,
+ "nom": "Sock Shop",
+ "taille": "Grand",
+ "depot": "https://github.com/microservices-demo/microservices-demo",
+ "etat": "archivé, déprécié en décembre 2023 ; 9 dépôts audités, 3 corrigés et mesurés (front-end, catalogue, carts)",
+ "stack": "Node.js 10 · Express · Go 1.7 · go-kit · MySQL · Java 8 · Spring Boot · MongoDB · RabbitMQ",
+ "banc": "3 services (front-end, catalogue, carts) et leurs 2 bases, 1 CPU par service ; 2 010 produits, 5 000 paniers dont 300 actifs à 8 articles. Une itération k6 rejoue les appels API d'une page vue. MySQL 8.0 et Mongo 4.4 (pas d'image arm64 pour 5.7 et 3.4) ; carts ramené à Spring Boot 1.4.4, avant comme après, car le HEAD ne démarre pas",
+ "unite": "page vue",
+ "unites": "pages vues",
+ "base": "opérations en base",
+ "base_court": "Base",
+ "base_note": "Par route, MySQL et Mongo additionnés, comptés par les compteurs des bases sur 10 appels séquentiels (panier de 8 articles).",
+ "latence_route": "Latence p95 par route",
+ "comparaison": {
+  "avant": "result-before.json",
+  "apres": "result-after.json",
+  "debit": "6 pages vues/s"
+ },
+ "capacite": {
+  "avant": "result-before-32rps.json",
+  "apres": "result-after-32rps.json",
+  "debit": "32 pages vues/s"
+ },
+ "cpu": [
+  "cpu_ms_par_page"
+ ],
+ "routes": {
+  "POST /cart": "Ajout au panier",
+  "GET /cart": "Panier",
+  "GET /catalogue": "Liste du catalogue",
+  "GET /catalogue/size": "Comptage du catalogue",
+  "GET /catalogue/{id}": "Fiche produit",
+  "GET /tags": "Tags"
+ },
+ "extra_tuiles": [
+  {
+   "titre": "Appels API, barre de navigation",
+   "avant": 9,
+   "apres": 1,
+   "unite": "",
+   "note": "par page vue, panier de 8 : plus un appel au catalogue par article"
+  }
+ ],
+ "corrections": [
+  "carts : le panier est lu une fois par requête, au lieu de 3 à 4 fois via des Supplier réévalués et des arguments de logs debug évalués même DEBUG désactivé ; fusion de paniers en une lecture et une écriture",
+  "carts : index sur Cart.customerId (@Indexed), logs paramétrés",
+  "front-end : la barre de navigation, chargée par toutes les pages, additionne les quantités du panier au lieu d'appeler le catalogue pour chaque article (choix validé : un article retiré du catalogue reste compté)",
+  "front-end : connexions keep-alive vers les services",
+  "catalogue : pagination dans la requête SQL au lieu de charger tout le catalogue puis de le découper ; comptage sans Prepare (3 → 1 aller-retour) ; rows.Close()"
+ ],
+ "tests": "carts 24/24, catalogue 5/5 (un cas adapté : le mock rend la page, plus toute la table), front-end 22 verts et 3 en attente : identiques avant et après",
+ "verification": "12 instantanés sur 12 identiques hors identifiants Mongo régénérés par le seed : 11 lectures à travers le front-end et un parcours d'écritures en 10 étapes (ajout, incrément, quantité, retrait, fusion de paniers)",
+ "notes": {
+  "Ce que la mesure a nuancé": [
+   "CPU : deux séries de mesures à 6 pages vues/s donnent −55 % et −58 % ; les valeurs absolues varient de 45 % d'une série à l'autre (poste chargé), seul le rapport avant/après est robuste. Les chiffres affichés sont ceux de la seconde série, CPU au repos des conteneurs retiré (3 %).",
+   "À 32 pages vues/s, l'origine perd 785 pages sur 1 920 et la version corrigée commence aussi à saturer (22 perdues). À 24 pages vues/s, l'origine a perdu 38 pages dans un essai et aucune dans un autre : sa limite est autour de 24, celle de la version corrigée entre 24 et 32.",
+   "Pagination du catalogue : MySQL lit toujours 9 887 lignes par appel, avant comme après, car le GROUP BY sur la jointure passe par une table temporaire avant le LIMIT. Le gain est l'envoi (6 produits au lieu de 2 010) et le travail du service. Paginer la table sock dans une sous-requête réduirait aussi les lectures : proposé, non appliqué.",
+   "GET /cart reste à 1 + N opérations Mongo (@DBRef) : imbriquer les articles dans le panier est une migration de données, proposée, non appliquée.",
+   "La CI (9 workflows copiés, sans annulation ni cache) et les pages panier et commande (un appel au catalogue par article, il faut une route par lot) sont proposées, non appliquées."
+  ],
+  "Ce que ce run a appris sur le skill": [
+   "Version : audit commencé en 1.1.0 ; la 1.2.0, sortie pendant l'audit, donne la même carte sur le code d'origine (43 candidats, 6 chaînes, 3 raccords) : sa nouveauté ne concerne que le Python.",
+   "Les scripts des pages HTML ne sont pas lus : la barre de navigation, meilleur gain du run, a été trouvée en lisant.",
+   "Une I/O cachée dans un Supplier ou dans l'argument d'un log n'est vue que comme un « log concaténé » de faible impact.",
+   "Ni index ni @DBRef détectés pour MongoDB ; les pipelines Travis et Shippable morts produisent 68 constats de CI ; mesure_charge.py ne sait pas mesurer des microservices.",
+   "Score runtime de 94 à 100 sur les dépôts où les corrections ont le plus d'effet : le score compte des règles, pas un impact. Détail : fiches 45 à 59 de AMELIORATIONS-SKILL.md."
+  ]
+ }
+}

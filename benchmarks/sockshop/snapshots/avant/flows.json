@@ -1,0 +1,301 @@
+[
+ {
+  "etape": "ajout nouvel article",
+  "statut": 201,
+  "panier": [
+   {
+    "itemId": "sock-0005",
+    "quantity": 1,
+    "unitPrice": 10.99
+   }
+  ]
+ },
+ {
+  "etape": "ajout même article",
+  "statut": 201,
+  "panier": [
+   {
+    "itemId": "sock-0005",
+    "quantity": 2,
+    "unitPrice": 10.99
+   }
+  ]
+ },
+ {
+  "etape": "ajout second article",
+  "statut": 201,
+  "panier": [
+   {
+    "itemId": "sock-0005",
+    "quantity": 2,
+    "unitPrice": 10.99
+   },
+   {
+    "itemId": "sock-0006",
+    "quantity": 1,
+    "unitPrice": 11.99
+   }
+  ]
+ },
+ {
+  "etape": "quantité à 4",
+  "statut": 202,
+  "panier": [
+   {
+    "itemId": "sock-0005",
+    "quantity": 2,
+    "unitPrice": 10.99
+   },
+   {
+    "itemId": "sock-0006",
+    "quantity": 4,
+    "unitPrice": 11.99
+   }
+  ]
+ },
+ {
+  "etape": "retrait",
+  "statut": 202,
+  "panier": [
+   {
+    "itemId": "sock-0006",
+    "quantity": 4,
+    "unitPrice": 11.99
+   }
+  ]
+ },
+ {
+  "etape": "ajout dans un panier de 8",
+  "statut": 201,
+  "panier": [
+   {
+    "itemId": "sock-0148",
+    "quantity": 1,
+    "unitPrice": 33.99
+   },
+   {
+    "itemId": "sock-0279",
+    "quantity": 2,
+    "unitPrice": 44.99
+   },
+   {
+    "itemId": "sock-0410",
+    "quantity": 3,
+    "unitPrice": 15.99
+   },
+   {
+    "itemId": "sock-0541",
+    "quantity": 1,
+    "unitPrice": 26.99
+   },
+   {
+    "itemId": "sock-0672",
+    "quantity": 2,
+    "unitPrice": 37.99
+   },
+   {
+    "itemId": "sock-0803",
+    "quantity": 3,
+    "unitPrice": 8.99
+   },
+   {
+    "itemId": "sock-0934",
+    "quantity": 1,
+    "unitPrice": 19.99
+   },
+   {
+    "itemId": "sock-1065",
+    "quantity": 2,
+    "unitPrice": 30.99
+   },
+   {
+    "itemId": "sock-0007",
+    "quantity": 1,
+    "unitPrice": 12.99
+   }
+  ]
+ },
+ {
+  "etape": "incrément dans un panier de 8",
+  "statut": 201,
+  "panier": [
+   {
+    "itemId": "sock-0155",
+    "quantity": 2,
+    "unitPrice": 40.99
+   },
+   {
+    "itemId": "sock-0286",
+    "quantity": 2,
+    "unitPrice": 11.99
+   },
+   {
+    "itemId": "sock-0417",
+    "quantity": 3,
+    "unitPrice": 22.99
+   },
+   {
+    "itemId": "sock-0548",
+    "quantity": 1,
+    "unitPrice": 33.99
+   },
+   {
+    "itemId": "sock-0679",
+    "quantity": 2,
+    "unitPrice": 44.99
+   },
+   {
+    "itemId": "sock-0810",
+    "quantity": 3,
+    "unitPrice": 15.99
+   },
+   {
+    "itemId": "sock-0941",
+    "quantity": 1,
+    "unitPrice": 26.99
+   },
+   {
+    "itemId": "sock-1072",
+    "quantity": 2,
+    "unitPrice": 37.99
+   }
+  ]
+ },
+ {
+  "etape": "fusion c24 ← c23",
+  "statut": 202,
+  "panier": [
+   {
+    "itemId": "sock-0169",
+    "quantity": 1,
+    "unitPrice": 14.99
+   },
+   {
+    "itemId": "sock-0300",
+    "quantity": 2,
+    "unitPrice": 25.99
+   },
+   {
+    "itemId": "sock-0431",
+    "quantity": 3,
+    "unitPrice": 36.99
+   },
+   {
+    "itemId": "sock-0562",
+    "quantity": 1,
+    "unitPrice": 7.99
+   },
+   {
+    "itemId": "sock-0693",
+    "quantity": 2,
+    "unitPrice": 18.99
+   },
+   {
+    "itemId": "sock-0824",
+    "quantity": 3,
+    "unitPrice": 29.99
+   },
+   {
+    "itemId": "sock-0955",
+    "quantity": 1,
+    "unitPrice": 40.99
+   },
+   {
+    "itemId": "sock-1086",
+    "quantity": 2,
+    "unitPrice": 11.99
+   },
+   {
+    "itemId": "sock-0162",
+    "quantity": 1,
+    "unitPrice": 7.99
+   },
+   {
+    "itemId": "sock-0293",
+    "quantity": 2,
+    "unitPrice": 18.99
+   },
+   {
+    "itemId": "sock-0424",
+    "quantity": 3,
+    "unitPrice": 29.99
+   },
+   {
+    "itemId": "sock-0555",
+    "quantity": 1,
+    "unitPrice": 40.99
+   },
+   {
+    "itemId": "sock-0686",
+    "quantity": 2,
+    "unitPrice": 11.99
+   },
+   {
+    "itemId": "sock-0817",
+    "quantity": 3,
+    "unitPrice": 22.99
+   },
+   {
+    "itemId": "sock-0948",
+    "quantity": 1,
+    "unitPrice": 33.99
+   },
+   {
+    "itemId": "sock-1079",
+    "quantity": 2,
+    "unitPrice": 44.99
+   }
+  ]
+ },
+ {
+  "etape": "panier fusionné supprimé",
+  "statut": null,
+  "panier": []
+ },
+ {
+  "etape": "fusion d'un panier vide",
+  "statut": 202,
+  "panier": [
+   {
+    "itemId": "sock-0176",
+    "quantity": 1,
+    "unitPrice": 21.99
+   },
+   {
+    "itemId": "sock-0307",
+    "quantity": 2,
+    "unitPrice": 32.99
+   },
+   {
+    "itemId": "sock-0438",
+    "quantity": 3,
+    "unitPrice": 43.99
+   },
+   {
+    "itemId": "sock-0569",
+    "quantity": 1,
+    "unitPrice": 14.99
+   },
+   {
+    "itemId": "sock-0700",
+    "quantity": 2,
+    "unitPrice": 25.99
+   },
+   {
+    "itemId": "sock-0831",
+    "quantity": 3,
+    "unitPrice": 36.99
+   },
+   {
+    "itemId": "sock-0962",
+    "quantity": 1,
+    "unitPrice": 7.99
+   },
+   {
+    "itemId": "sock-1093",
+    "quantity": 2,
+    "unitPrice": 18.99
+   }
+  ]
+ }
+]

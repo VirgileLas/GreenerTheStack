@@ -1,0 +1,307 @@
+diff --git a/carts/src/main/java/works/weave/socks/cart/cart/CartContentsResource.java b/carts/src/main/java/works/weave/socks/cart/cart/CartContentsResource.java
+index 05a98c2..a504dab 100644
+--- a/carts/src/main/java/works/weave/socks/cart/cart/CartContentsResource.java
++++ b/carts/src/main/java/works/weave/socks/cart/cart/CartContentsResource.java
+@@ -28,16 +28,20 @@ public class CartContentsResource implements Contents<Item> {
+     @Override
+     public Runnable add(Supplier<Item> item) {
+         return () -> {
+-            LOG.debug("Adding for user: " + parent.get().value().get().toString() + ", " + item.get());
+-            cartRepository.save(parentCart().add(item.get()));
++            Cart cart = parentCart(); // une seule lecture du panier, une seule évaluation de l'article
++            Item added = item.get();
++            LOG.debug("Adding for user: {}, {}", cart, added);
++            cartRepository.save(cart.add(added));
+         };
+     }
+ 
+     @Override
+     public Runnable delete(Supplier<Item> item) {
+         return () -> {
+-            LOG.debug("Deleting for user: " + parent.get().value().get().toString() + ", " + item.get());
+-            cartRepository.save(parentCart().remove(item.get()));
++            Cart cart = parentCart();
++            Item removed = item.get();
++            LOG.debug("Deleting for user: {}, {}", cart, removed);
++            cartRepository.save(cart.remove(removed));
+         };
+     }
+ 
+diff --git a/carts/src/main/java/works/weave/socks/cart/cart/CartResource.java b/carts/src/main/java/works/weave/socks/cart/cart/CartResource.java
+index 3f28952..6e61ee4 100644
+--- a/carts/src/main/java/works/weave/socks/cart/cart/CartResource.java
++++ b/carts/src/main/java/works/weave/socks/cart/cart/CartResource.java
+@@ -36,7 +36,14 @@ public class CartResource implements Resource<Cart>, HasContents<CartContentsRes
+ 
+     @Override
+     public Runnable merge(Cart toMerge) {
+-        return () -> toMerge.contents().forEach(item -> contents().get().add(() -> item).run());
++        return () -> {
++            if (toMerge.contents().isEmpty()) {
++                return;
++            }
++            Cart cart = value().get(); // une lecture et une écriture pour toute la fusion
++            toMerge.contents().forEach(cart::add);
++            cartRepository.save(cart);
++        };
+     }
+ 
+     @Override
+diff --git a/carts/src/main/java/works/weave/socks/cart/controllers/CartsController.java b/carts/src/main/java/works/weave/socks/cart/controllers/CartsController.java
+index 71ef78d..1c6fc7f 100644
+--- a/carts/src/main/java/works/weave/socks/cart/controllers/CartsController.java
++++ b/carts/src/main/java/works/weave/socks/cart/controllers/CartsController.java
+@@ -34,7 +34,7 @@ public class CartsController {
+     @ResponseStatus(HttpStatus.ACCEPTED)
+     @RequestMapping(value = "/{customerId}/merge", method = RequestMethod.GET)
+     public void mergeCarts(@PathVariable String customerId, @RequestParam(value = "sessionId") String sessionId) {
+-        logger.debug("Merge carts request received for ids: " + customerId + " and " + sessionId);
++        logger.debug("Merge carts request received for ids: {} and {}", customerId, sessionId);
+         CartResource sessionCart = new CartResource(cartDAO, sessionId);
+         CartResource customerCart = new CartResource(cartDAO, customerId);
+         customerCart.merge(sessionCart.value().get()).run();
+diff --git a/carts/src/main/java/works/weave/socks/cart/controllers/ItemsController.java b/carts/src/main/java/works/weave/socks/cart/controllers/ItemsController.java
+index c596aee..768f337 100644
+--- a/carts/src/main/java/works/weave/socks/cart/controllers/ItemsController.java
++++ b/carts/src/main/java/works/weave/socks/cart/controllers/ItemsController.java
+@@ -6,14 +6,13 @@ import org.springframework.http.HttpStatus;
+ import org.springframework.http.MediaType;
+ import org.springframework.web.bind.annotation.*;
+ import works.weave.socks.cart.cart.CartDAO;
+-import works.weave.socks.cart.cart.CartResource;
++import works.weave.socks.cart.entities.Cart;
+ import works.weave.socks.cart.entities.Item;
+ import works.weave.socks.cart.item.FoundItem;
+ import works.weave.socks.cart.item.ItemDAO;
+ import works.weave.socks.cart.item.ItemResource;
+ 
+ import java.util.List;
+-import java.util.function.Supplier;
+ 
+ import static org.slf4j.LoggerFactory.getLogger;
+ 
+@@ -45,16 +44,18 @@ public class ItemsController {
+     @RequestMapping(consumes = MediaType.APPLICATION_JSON_VALUE, method = RequestMethod.POST)
+     public Item addToCart(@PathVariable String customerId, @RequestBody Item item) {
+         // If the item does not exist in the cart, create new one in the repository.
+-        FoundItem foundItem = new FoundItem(() -> cartsController.get(customerId).contents(), () -> item);
++        Cart cart = cartsController.get(customerId); // le panier est lu une fois pour toute la requête
++        FoundItem foundItem = new FoundItem(cart::contents, () -> item);
+         if (!foundItem.hasItem()) {
+-            Supplier<Item> newItem = new ItemResource(itemDAO, () -> item).create();
+-            LOG.debug("Did not find item. Creating item for user: " + customerId + ", " + newItem.get());
+-            new CartResource(cartDAO, customerId).contents().get().add(newItem).run();
++            itemDAO.save(item);
++            LOG.debug("Did not find item. Creating item for user: {}, {}", customerId, item);
++            cartDAO.save(cart.add(item));
+             return item;
+         } else {
+-            Item newItem = new Item(foundItem.get(), foundItem.get().quantity() + 1);
+-            LOG.debug("Found item in cart. Incrementing for user: " + customerId + ", " + newItem);
+-            updateItem(customerId, newItem);
++            Item found = foundItem.get();
++            Item newItem = new Item(found, found.quantity() + 1);
++            LOG.debug("Found item in cart. Incrementing for user: {}, {}", customerId, newItem);
++            itemDAO.save(newItem);
+             return newItem;
+         }
+     }
+@@ -62,14 +63,14 @@ public class ItemsController {
+     @ResponseStatus(HttpStatus.ACCEPTED)
+     @RequestMapping(value = "/{itemId:.*}", method = RequestMethod.DELETE)
+     public void removeItem(@PathVariable String customerId, @PathVariable String itemId) {
+-        FoundItem foundItem = new FoundItem(() -> getItems(customerId), () -> new Item(itemId));
+-        Item item = foundItem.get();
++        Cart cart = cartsController.get(customerId); // le panier est lu une fois pour toute la requête
++        Item item = new FoundItem(cart::contents, () -> new Item(itemId)).get();
+ 
+-        LOG.debug("Removing item from cart: " + item);
+-        new CartResource(cartDAO, customerId).contents().get().delete(() -> item).run();
++        LOG.debug("Removing item from cart: {}", item);
++        cartDAO.save(cart.remove(item));
+ 
+-        LOG.debug("Removing item from repository: " + item);
+-        new ItemResource(itemDAO, () -> item).destroy().run();
++        LOG.debug("Removing item from repository: {}", item);
++        itemDAO.destroy(item);
+     }
+ 
+     @ResponseStatus(HttpStatus.ACCEPTED)
+@@ -77,7 +78,7 @@ public class ItemsController {
+     public void updateItem(@PathVariable String customerId, @RequestBody Item item) {
+         // Merge old and new items
+         ItemResource itemResource = new ItemResource(itemDAO, () -> get(customerId, item.itemId()));
+-        LOG.debug("Merging item in cart for user: " + customerId + ", " + item);
++        LOG.debug("Merging item in cart for user: {}, {}", customerId, item);
+         itemResource.merge(item).run();
+     }
+ }
+diff --git a/carts/src/main/java/works/weave/socks/cart/entities/Cart.java b/carts/src/main/java/works/weave/socks/cart/entities/Cart.java
+index a4a713d..aace7f3 100644
+--- a/carts/src/main/java/works/weave/socks/cart/entities/Cart.java
++++ b/carts/src/main/java/works/weave/socks/cart/entities/Cart.java
+@@ -1,6 +1,7 @@
+ package works.weave.socks.cart.entities;
+ 
+ import org.springframework.data.annotation.Id;
++import org.springframework.data.mongodb.core.index.Indexed;
+ import org.springframework.data.mongodb.core.mapping.DBRef;
+ import org.springframework.data.mongodb.core.mapping.Document;
+ 
+@@ -11,6 +12,7 @@ import java.util.List;
+ @Document
+ public class Cart {
+     @NotNull
++    @Indexed
+     public String customerId; // Public instead of getters/setters.
+     @Id
+     private String id;
+diff --git a/carts/src/main/java/works/weave/socks/cart/item/FoundItem.java b/carts/src/main/java/works/weave/socks/cart/item/FoundItem.java
+index 07c5dba..2a07f16 100644
+--- a/carts/src/main/java/works/weave/socks/cart/item/FoundItem.java
++++ b/carts/src/main/java/works/weave/socks/cart/item/FoundItem.java
+@@ -27,11 +27,13 @@ public class FoundItem implements Supplier<Item> {
+     }
+ 
+     public boolean hasItem() {
+-        boolean present = items.get().stream()
+-                .filter(item.get()::equals)
++        List<Item> list = items.get(); // une seule lecture du panier
++        Item wanted = item.get();
++        boolean present = list.stream()
++                .filter(wanted::equals)
+                 .findFirst()
+                 .isPresent();
+-        LOG.debug((present ? "Found" : "Didn't find") + " item: " + item.get() + ", in: " + items.get());
++        LOG.debug("{} item: {}, in: {}", present ? "Found" : "Didn't find", wanted, list);
+         return present;
+     }
+ }
+diff --git a/catalogue/service.go b/catalogue/service.go
+index 6595794..27c9388 100644
+--- a/catalogue/service.go
++++ b/catalogue/service.go
+@@ -86,9 +86,18 @@ func (s *catalogueService) List(tags []string, order string, pageNum, pageSize i
+ 
+ 	query += " GROUP BY id"
+ 
++	// ORDER BY ? trie sur une constante : l'ordre effectif est celui de sock_id, rendu explicite pour paginer en SQL.
+ 	if order != "" {
+-		query += " ORDER BY ?"
++		query += " ORDER BY ?, id"
+ 		args = append(args, order)
++	} else {
++		query += " ORDER BY id"
++	}
++
++	paged := pageNum > 0 && pageSize > 0
++	if paged {
++		query += " LIMIT ? OFFSET ?"
++		args = append(args, pageSize, (pageNum-1)*pageSize)
+ 	}
+ 
+ 	query += ";"
+@@ -106,7 +115,12 @@ func (s *catalogueService) List(tags []string, order string, pageNum, pageSize i
+ 	// DEMO: Change 0 to 850
+ 	time.Sleep(0 * time.Millisecond)
+ 
+-	socks = cut(socks, pageNum, pageSize)
++	if !paged {
++		return cut(socks, pageNum, pageSize), nil
++	}
++	if len(socks) == 0 && pageNum > 1 {
++		return []Sock{}, nil // page au-delà de la fin : liste vide, comme cut()
++	}
+ 
+ 	return socks, nil
+ }
+@@ -128,16 +142,8 @@ func (s *catalogueService) Count(tags []string) (int, error) {
+ 
+ 	query += ";"
+ 
+-	sel, err := s.db.Prepare(query)
+-
+-	if err != nil {
+-		s.logger.Log("database error", err)
+-		return 0, ErrDBConnection
+-	}
+-	defer sel.Close()
+-
+ 	var count int
+-	err = sel.QueryRow(args...).Scan(&count)
++	err := s.db.QueryRow(query, args...).Scan(&count) // sans tag : 1 aller-retour au lieu de 3 (préparation, exécution, fermeture)
+ 
+ 	if err != nil {
+ 		s.logger.Log("database error", err)
+@@ -189,6 +195,7 @@ func (s *catalogueService) Tags() ([]string, error) {
+ 		s.logger.Log("database error", err)
+ 		return []string{}, ErrDBConnection
+ 	}
++	defer rows.Close()
+ 	var tag string
+ 	for rows.Next() {
+ 		err = rows.Scan(&tag)
+diff --git a/catalogue/service_test.go b/catalogue/service_test.go
+index 26e5018..bf13232 100644
+--- a/catalogue/service_test.go
++++ b/catalogue/service_test.go
+@@ -49,10 +49,8 @@ func TestCatalogueServiceList(t *testing.T) {
+ 		AddRow(s1.ID, s1.Name, s1.Description, s1.Price, s1.Count, s1.ImageURL[0], s1.ImageURL[1], strings.Join(s1.Tags, ",")).
+ 		AddRow(s2.ID, s2.Name, s2.Description, s2.Price, s2.Count, s2.ImageURL[0], s2.ImageURL[1], strings.Join(s2.Tags, ",")))
+ 
+-	// // Test Case 3
+-	mock.ExpectQuery("SELECT *").WillReturnRows(sqlmock.NewRows(cols).
+-		AddRow(s1.ID, s1.Name, s1.Description, s1.Price, s1.Count, s1.ImageURL[0], s1.ImageURL[1], strings.Join(s1.Tags, ",")).
+-		AddRow(s3.ID, s3.Name, s3.Description, s3.Price, s3.Count, s3.ImageURL[0], s3.ImageURL[1], strings.Join(s3.Tags, ",")).
++	// // Test Case 3 : la pagination est faite par la base (LIMIT 2 OFFSET 2)
++	mock.ExpectQuery("SELECT .* LIMIT \\? OFFSET \\?").WithArgs("odd", "id", 2, 2).WillReturnRows(sqlmock.NewRows(cols).
+ 		AddRow(s5.ID, s5.Name, s5.Description, s5.Price, s5.Count, s5.ImageURL[0], s5.ImageURL[1], strings.Join(s5.Tags, ",")))
+ 
+ 	s := NewCatalogueService(sqlxDB, logger)
+@@ -114,9 +112,9 @@ func TestCatalogueServiceCount(t *testing.T) {
+ 
+ 	var cols []string = []string{"count"}
+ 
+-	mock.ExpectPrepare("SELECT *").ExpectQuery().WillReturnRows(sqlmock.NewRows(cols).AddRow(5))
+-	mock.ExpectPrepare("SELECT *").ExpectQuery().WillReturnRows(sqlmock.NewRows(cols).AddRow(4))
+-	mock.ExpectPrepare("SELECT *").ExpectQuery().WillReturnRows(sqlmock.NewRows(cols).AddRow(1))
++	mock.ExpectQuery("SELECT *").WillReturnRows(sqlmock.NewRows(cols).AddRow(5))
++	mock.ExpectQuery("SELECT *").WillReturnRows(sqlmock.NewRows(cols).AddRow(4))
++	mock.ExpectQuery("SELECT *").WillReturnRows(sqlmock.NewRows(cols).AddRow(1))
+ 
+ 	s := NewCatalogueService(sqlxDB, logger)
+ 	for _, testcase := range []struct {
+diff --git a/front-end/public/navbar.html b/front-end/public/navbar.html
+index 6368534..7a9527a 100644
+--- a/front-end/public/navbar.html
++++ b/front-end/public/navbar.html
+@@ -214,12 +214,10 @@ _________________________________________________________ -->
+             if (data != null) {
+                 var numItemsInCart = 0;
+                 $.each(data, function (index, element) {
++                    // La quantité est dans le panier : pas d'appel au catalogue par article.
+                     if (element != null && element.itemId != null && element.itemId != "null") {
+-                        $.getJSON('/catalogue/' + element.itemId, function (data) {
+-                            numItemsInCart = numItemsInCart + element.quantity;
+-                        }).always(function () {
+-                            $('#numItemsInCart').text(numItemsInCart + ' item(s) in cart');
+-                        });
++                        numItemsInCart = numItemsInCart + element.quantity;
++                        $('#numItemsInCart').text(numItemsInCart + ' item(s) in cart');
+                     }
+                 });
+             }
+diff --git a/front-end/server.js b/front-end/server.js
+index 929f7a4..3515fa9 100644
+--- a/front-end/server.js
++++ b/front-end/server.js
+@@ -15,6 +15,9 @@ var request      = require("request")
+   , metrics      = require("./api/metrics")
+   , app          = express()
+ 
++// Les appels vers les services (module request, agent global) réutilisent leurs connexions TCP.
++require("http").globalAgent.keepAlive = true;
++
+ 
+ app.use(helpers.rewriteSlash);
+ app.use(metrics);

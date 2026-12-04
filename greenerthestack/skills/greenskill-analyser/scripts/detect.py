@@ -25,9 +25,9 @@ SKIP_DIRS = {".git", "node_modules", "bin", "obj", "target", "dist", "build", "o
              ".venv", "venv", "env", "__pycache__", ".tox", "vendor", "packages", "migrations", ".gradle", ".idea",
              "bower_components", "jspm_packages", "third_party", "third-party", "wp-includes", "wp-admin"}
 EXT = {".cs": "cs", ".java": "java", ".py": "py", ".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "js",
-       ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js"}
+       ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".go": "go"}
 # tests et code hors production (outillage, docs, exemples, benchmarks) : exclus sauf --tests
-TEST_RE = re.compile(r"(?:^|/)(?:tests?|__tests__|__test-utils__|test-utils|testing|e2e|spec|specs|fixtures?|docs?|examples?|samples?|benchmarks?)/|\.(?:test|spec)\.|_test\.py$|(?:^|/)test_[^/]*\.py$|Tests?\.(?:cs|java)$")
+TEST_RE = re.compile(r"(?:^|/)(?:tests?|__tests__|__test-utils__|test-utils|testing|e2e|spec|specs|fixtures?|docs?|examples?|samples?|benchmarks?)/|\.(?:test|spec)\.|_test\.py$|(?:^|/)test_[^/]*\.py$|_test\.go$|Tests?\.(?:cs|java)$")
 IMPACT_ORDER = {"élevé": 0, "moyen": 1, "faible": 2}
 # code tiers ou généré embarqué dans le dépôt : bannière de licence, bundle UMD/webpack, fichier minifié
 VENDORED_HEAD = re.compile(r"^\s*/\*!|@license|webpackUniversalModuleDefinition|Source: \S+\.min\.js|^\s*/\*\s*eslint-disable\s*\*/\s*$")
@@ -38,16 +38,20 @@ def vendored(text):
     return bool(VENDORED_HEAD.search(text[:600])) or sum(map(len, lines)) / len(lines) > 300
 
 
-REF_FILE = {"COM": "commun.md", "CS": "csharp.md", "JAVA": "java.md", "PY": "python.md", "JS": "javascript.md"}
+REF_FILE = {"COM": "commun.md", "CS": "csharp.md", "JAVA": "java.md", "PY": "python.md", "JS": "javascript.md", "GO": "go.md"}
 COMPOSE_RE = re.compile(r"(?:^|/)(?:docker-)?compose[\w.-]*\.ya?ml$")
-MANIFEST_RE = re.compile(r"(?:^|/)(?:package\.json|[^/]+\.csproj|pom\.xml|build\.gradle(?:\.kts)?|requirements[^/]*\.txt|pyproject\.toml|Pipfile)$")
+MANIFEST_RE = re.compile(r"(?:^|/)(?:package\.json|[^/]+\.csproj|pom\.xml|build\.gradle(?:\.kts)?|requirements[^/]*\.txt|pyproject\.toml|Pipfile|go\.mod|Gopkg\.toml|glide\.yaml)$")
 # frameworks, ORM et clients qui orientent l'analyse (N+1, cache, files, vectorisation)
 KNOWN = ["express", "fastify", "@nestjs/core", "next", "react", "@angular/core", "vue", "mongoose", "prisma", "typeorm",
          "sequelize", "knex", "pg", "mysql2", "redis", "ioredis", "amqplib", "kafkajs", "axios",
          "Microsoft.EntityFrameworkCore", "Dapper", "StackExchange.Redis", "MassTransit", "RabbitMQ.Client",
          "spring-boot-starter-web", "spring-boot-starter-webflux", "spring-boot-starter-data-jpa", "hibernate-core",
          "spring-kafka", "spring-boot-starter-amqp", "jedis", "lettuce-core",
-         "django", "flask", "fastapi", "sqlalchemy", "pandas", "numpy", "requests", "httpx", "celery", "redis-py", "pymongo"]
+         "django", "flask", "fastapi", "sqlalchemy", "pandas", "numpy", "requests", "httpx", "celery", "redis-py", "pymongo",
+         "github.com/jmoiron/sqlx", "gopkg.in/mgo.v2", "go.mongodb.org/mongo-driver", "gorm.io/gorm", "github.com/jinzhu/gorm",
+         "github.com/go-kit/kit", "github.com/gin-gonic/gin", "github.com/labstack/echo", "github.com/go-chi/chi",
+         "github.com/gorilla/mux", "github.com/streadway/amqp", "github.com/rabbitmq/amqp091-go", "github.com/go-redis/redis",
+         "github.com/redis/go-redis", "github.com/segmentio/kafka-go"]
 KNOWN_RE = re.compile(r"(?<![\w.-])(" + "|".join(map(re.escape, KNOWN)) + r")(?![\w-])")
 
 LOOP_RE = {
@@ -55,6 +59,7 @@ LOOP_RE = {
                      r"\.(?:Select|SelectMany|Where|Any|All|Count|Sum|First|FirstOrDefault|ToDictionary|GroupBy|OrderBy)\s*\(\s*\(?\w*\)?\s*=>"),
     "java": re.compile(r"\b(?:for|while|do)\b|\.(?:forEach|map|filter|flatMap|anyMatch|allMatch|noneMatch|peek|removeIf|mapToInt|mapToObj)\s*\("),
     "js": re.compile(r"\b(?:for|while|do)\b|\.(?:forEach|map|filter|reduce|flatMap|some|every|find|findIndex|sort)\s*\("),
+    "go": re.compile(r"\bfor\b"),  # Go n'a que for (range, condition, infinie)
 }
 # Java : map/filter/flatMap existent aussi sur Optional (au plus un élément) ; ce n'est une boucle que sur un flux
 JAVA_AMBIGUOUS = {"map", "filter", "flatMap"}
@@ -65,7 +70,8 @@ PY_COMPREHENSION = re.compile(r"[\[({](?:[^\[\](){}]|[\[(][^\[\]()]*[\])])*?\bfo
 
 # (règle, impact, dans une boucle seulement, motif) — les identifiants renvoient aux fichiers references/*.md
 HTTP = r"\b(?:fetch|axios(?:\.\w+)?|got|superagent|requests\.\w+|httpx\.\w+|urlopen|https?\.(?:get|request)|" \
-       r"(?:Get|Post|Put|Patch|Delete|Send)Async|getForObject|getForEntity|postForObject|sendAsync|HttpRequest\.newBuilder)\s*\("
+       r"(?:Get|Post|Put|Patch|Delete|Send)Async|getForObject|getForEntity|postForObject|sendAsync|HttpRequest\.newBuilder|" \
+       r"\w*[Tt]emplate(?:\(\))?\.exchange|(?<![\w.$])request(?:\.(?:get|post|put|patch|delete|head))?)\s*\("  # request : npm
 DB = r"\b(?:cursor|conn|connection|db|_db|stmt|statement|jdbcTemplate|session|entityManager|em|knex|pool|prisma\.\w+|" \
      r"\w*[Rr]epository|\w*[Rr]epo|\w*[Mm]apper|\w*D[Aa][Oo]|\w+\.objects|\w*(?:[cC]ontext|[cC]tx|[dD]b)\.[A-Z]\w*|\w+Model)\.(?:execute\w*|query\w*|" \
      r"find\w*|get|filter|all|First\w*|Single\w*|Where|Any\w*|Count\w*|Find\w*|save\w*|insert\w*|update\w*|delete\w*|" \
@@ -281,6 +287,12 @@ def model_rx(models, lang):
         inst = "|(?<![\\w$.])(?:" + "|".join(sorted({n.lower() for n in names}, key=len, reverse=True)) + \
                r")\.(?:save|delete|update|delete_instance)\s*\("
     return re.compile(rf"(?<![\w$])(?:{alt})\.(?:{MODEL_METHODS[lang]})\s*\({inst}")
+# Go : méthodes en majuscules (database/sql, sqlx, GORM ; mgo et mongo-driver), donc des motifs à part, partagés avec flows.py
+GO_HTTP = r"\bhttp\.(?:Get|Post|Head|PostForm)\s*\(|\.Do\s*\(\s*req\w*\s*\)"
+GO_DB = (r"\b(?:\w*[dD][bB]|tx|stmt|conn|\w*[Rr]epo\w*|\w*[Ss]tore)\.(?:Query|QueryRow|Exec|Get|Select|NamedExec|NamedQuery|"
+         r"Prepare|Find|First|Create|Save|Delete|Model)(?:Context|x)?\s*\(|"
+         r"(?<![Rr]e)(?<!regexp)\.(?:Find|FindId|FindOne|Insert|InsertOne|InsertMany|Update|UpdateId|UpdateOne|UpdateMany|"
+         r"Upsert|UpsertId|Remove|RemoveId|RemoveAll|DeleteOne|DeleteMany|Aggregate|Pipe|CountDocuments|ReplaceOne)\s*\(")
 COMMON = [
     ("COM-01", "élevé", True, HTTP),
     ("COM-02", "élevé", True, DB),
@@ -349,6 +361,20 @@ RULES = {
         ("JS-08", "moyen", False, r"\bsetInterval\s*\("),
         ("JS-09", "moyen", False, r"(?:from\s+|require\(\s*)['\"](?:lodash|moment)['\"]"),
     ],
+    "go": [  # COMMON vise surtout des noms en minuscules : équivalents Go des règles communes, puis règles GO
+        ("COM-01", "élevé", True, GO_HTTP),
+        ("COM-02", "élevé", True, GO_DB),
+        ("COM-03", "moyen", True, r"\btime\.Sleep\s*\("),
+        ("COM-04", "moyen", True, r"\b(?:os\.(?:Open|OpenFile|Create|ReadFile|WriteFile)|ioutil\.(?:ReadFile|WriteFile))\s*\("),
+        ("COM-05", "faible", True, r"\b(?:fmt\.Print\w*|log\.Print\w*|\w*[lL]ogger\.(?:Log|Info\w*|Debug\w*|Print\w*))\s*\("),
+        ("COM-07", "moyen", False, r"\b(?:io|ioutil)\.ReadAll\s*\(|\b(?:os|ioutil)\.ReadFile\s*\("),
+        ("GO-01", "élevé", True, r"\b\w+\s*\+=[^\n]*[\"`]|\b(\w+)\s*=\s*\1\s*\+[^\n]*[\"`]|\+=\s*(?:fmt\.Sprint\w*|strconv\.\w+|string\()"),
+        ("GO-02", "moyen", False, r":=\s*regexp\.(?:Must)?Compile(?:POSIX)?\s*\("),  # := : seulement dans une fonction
+        ("GO-03", "élevé", False, r":=\s*&?http\.(?:Client|Transport)\s*\{"),
+        ("GO-05", "moyen", True, r"^\s*defer\b"),
+        ("GO-07", "élevé", True, r"^\s*go\s+(?:func\b|[\w.]+\s*\()"),
+        ("GO-08", "moyen", True, r"\bjson\.(?:Marshal|Unmarshal|NewEncoder|NewDecoder)\s*\(|\bfmt\.Sprintf\s*\("),
+    ],
 }
 COMPILED = {lang: [(r, i, loop, re.compile(p)) for r, i, loop, p in COMMON + rules] for lang, rules in RULES.items()}
 
@@ -360,6 +386,7 @@ LIST_DECL = {
                      r"|\b(\w+)\??\s*:\s*(?:[\w<>]+\[\]|Array<)"),
     "cs": re.compile(r"\b(?:List|IList|IEnumerable|ICollection|IReadOnlyList|IReadOnlyCollection)<[^>]+>\s+(\w+)|\w+\[\]\s+(\w+)"
                      r"|\b(\w+)\s*=\s*(?:new\s+List<|new\s+\w+\[|[^;]*\.ToList\(\)|[^;]*\.ToArray\(\))"),
+    "go": re.compile(r"(?!)"),  # pas de règle à groupe (?P<c>) en Go
     "java": re.compile(r"\b(?:List|ArrayList|LinkedList|Collection)<[^>]*>\s+(\w+)|\w+\[\]\s+(\w+)"
                        r"|\b(\w+)\s*=\s*(?:new\s+(?:ArrayList|LinkedList)|Arrays\.asList|List\.of|[^;]*\.(?:toList\(\)|collect\(Collectors\.toList))"),
 }
@@ -510,7 +537,7 @@ def walk(lines, lang):
         outer = bool(loops) or pending
         if outer or not header:
             span = None
-        elif header.group(0) in ("for", "foreach") and "(" in bare[header.end():]:
+        elif header.group(0) in ("for", "foreach") and lang != "go" and "(" in bare[header.end():]:
             span = [(call_end(bare, bare.index("(", header.end()) + 1) + 1, len(code))]  # corps après la parenthèse
         else:  # while/do : tout ce qui suit ; méthode (.map…) : seulement le callback, pas le reste de la chaîne
             span = [(header.end(), len(code) if keyword else call_end(bare, header.end()))]
@@ -553,6 +580,13 @@ def scan_lines(lines, path, lang, models=None, lazy=None):
 
     for n, code, in_loop, span, _, _ in walk(lines, lang):
         check(n, code, in_loop, span)
+    if lang == "go":  # GO-06 : rows, err := db.Query(…) sans rows.Close() dans le fichier
+        text = "\n".join(lines)
+        for m in re.finditer(r"\b(\w+)\s*,\s*\w+\s*:?=\s*[\w.]+\.Query(?:Context|x)?\s*\(", text):
+            if not re.search(rf"\b{m.group(1)}\.Close\s*\(", text):
+                n = text.count("\n", 0, m.start()) + 1
+                hits.append({"file": str(path), "line": n, "rule": "GO-06", "impact": "élevé", "in_loop": False,
+                             "text": lines[n - 1].strip()[:160]})
     return hits
 
 
@@ -583,7 +617,9 @@ def list_dir(p):
                 continue
             dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
             files += [(here / f).relative_to(p).as_posix() for f in sorted(filenames)]
-    return [f for f in files if not any(d in SKIP_DIRS or d.startswith(".") for d in f.split("/")[:-1])]
+    # les .sql d'un dossier migrations/ restent : c'est souvent là qu'est le schéma (Prisma, Knex, Rails, Flyway)
+    return [f for f in files if not any((d in SKIP_DIRS and not (d == "migrations" and f.endswith(".sql")))
+                                        or d.startswith(".") for d in f.split("/")[:-1])]
 
 
 def stack(roots):
@@ -813,6 +849,7 @@ def merge(out):
 def main():
     sys.path.insert(0, str(Path(__file__).resolve().parent))  # fonctionne aussi en python3 -I
     from flows import build, map_file, serializers  # import tardif : flows réutilise les briques de ce module
+    import schema
 
     ap = argparse.ArgumentParser(description="pré-détection des structures de code énergivores (couches 1 et 2)")
     ap.add_argument("paths", nargs="*")
@@ -888,6 +925,12 @@ def main():
                 io["operation"], io["entities"] = sql
         funcs += f
         refs += r
+    # schéma et SQL : index manquants (COM-17), pagination sans ordre (COM-19)
+    for h in schema.hits(inventory, [(p, lang, t) for p, lang, t, _ in todo], a.tests, TEST_RE):
+        h["copies"] = []
+        if ctx:
+            h["context"] = excerpt(h["file"], h["line"], ctx)
+        hits.append(h)
 
     # couche 2a : chaînes candidates ; chaque candidat local est rattaché à sa fonction et à ses points d'entrée
     st = stack(inventory)
@@ -927,8 +970,9 @@ def main():
         xs = xflows["stats"]
         n_amp = sum(bool(l["client_chains"] and l["server_chains"]) for l in xflows["links"])
         summary += (f" · couche 3 : {len(xflows['links'])} raccord(s) à risque, dont {n_amp} N×M "
-                    f"({xs['linked']}/{xs['http_calls']} appels HTTP raccordés, {xs['no_literal_url']} sans URL littérale, "
-                    f"{xs['no_route']} sans route trouvée)")
+                    f"({xs['linked']}/{xs['http_calls']} appels HTTP raccordés, {xs['built_url']} URL reconstruites, "
+                    f"{xs['no_literal_url']} sans URL lisible, {xs['no_route']} sans route trouvée ; "
+                    f"{xs['messages_linked']}/{xs['messages']} envois de messages raccordés)")
     elif a.projet:
         summary += " · couche 3 : non lancée, un seul paquet et aucun service docker-compose"
 

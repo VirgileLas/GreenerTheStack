@@ -10,7 +10,7 @@ import re
 from collections import defaultdict, deque
 from pathlib import Path
 
-from detect import DB, HTTP, blank_strings, call_end, py_classes, walk
+from detect import DB, GO_DB, GO_HTTP, HTTP, blank_strings, call_end, py_classes, walk
 
 PARAMS = r"\((?:[^()]|\([^()]*\))*\)"  # liste de paramètres, un niveau de parenthèses imbriquées
 DEF = {
@@ -26,6 +26,7 @@ DEF["java"] = DEF["cs"] = re.compile(
     r"virtual|sealed|default|partial|unsafe|extern)\s+)*(?:<[^>]+>\s+)?"
     r"(?!(?:if|for|foreach|while|switch|catch|using|lock|return|new|else|try|throw|await|var|yield|case)\b)"
     r"[\w.]+(?:<[^()]*?>)?(?:\[\])*\??\s+(\w+)\s*\(")
+DEF["go"] = re.compile(r"^\s*func\s+(?:\([^)]*\)\s*)?(\w+)\s*(?:\[[^\]]*\])?\s*\(")  # fonction ou méthode (récepteur)
 CLASS = re.compile(r"\bclass\s+\w+")
 # annotation, décorateur ou attribut placé juste avant une fonction : (motif, verbe HTTP ?)
 ENTRY_DECO = {
@@ -42,6 +43,9 @@ ENTRY_INLINE = {
     "js": re.compile(r"\b(?:app|router|\w*[Rr]outer|server|fastify)\.(get|post|put|patch|delete|all)\s*\(\s*['\"`]([^'\"`]+)['\"`]"),
     "cs": re.compile(r"\.Map(Get|Post|Put|Patch|Delete)\s*\(\s*\"([^\"]*)\""),
     "py": re.compile(r"\b(?:path|re_path|url)\s*\(\s*r?['\"]([^'\"]*)['\"]\s*,\s*([\w.]+)"),
+    # Go : gin, echo, chi (r.GET("/x", h)), net/http et gorilla (HandleFunc("/x", h)), go-kit + gorilla (Methods("GET").Path("/x"))
+    "go": [re.compile(r"\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|Handle|HandleFunc)\s*\(\s*\"([^\"]+)\""),
+           re.compile(r"\.Methods\s*\(\s*\"(\w+)\"[^)]*\)\s*\.(?:Path|PathPrefix)\s*\(\s*\"([^\"]+)\"")],
 }
 PREFIX = re.compile(r"@Controller\s*\(\s*['\"`]([^'\"`]*)|\[Route\(\s*\"([^\"]*)\"\s*\)\]")
 ENTRY_NAMES = {"cs": {"ExecuteAsync": "service d'arrière-plan", "Consume": "consommateur de messages", "Handle": "handler"},
@@ -51,7 +55,19 @@ KEYWORDS = {"if", "for", "foreach", "while", "switch", "catch", "return", "funct
             "async", "using", "lock", "elif", "def", "class", "print", "super", "this", "base", "yield", "assert",
             "not", "and", "or", "in", "is", "lambda", "with", "except", "del", "nameof", "default", "synchronized",
             "throw", "new", "else", "do", "try", "constructor"}
-IO = [("http", re.compile(HTTP)), ("db", re.compile(DB))]
+# producteur de messages (RabbitMQ, Kafka, SQS/SNS, AMQP Go, Celery) : une I/O « msg », raccordée au consommateur en couche 3
+MSG_OUT = (r"\b(?:\w*[Tt]emplate|\w*[Pp]roducer|\w*[Pp]ublisher|channel|ch|chan|\w*[Bb]us|sqs|sns|kafka)\."
+           r"(?:convertAndSend|send|sendToQueue|publish|basic_publish|Publish|produce|Produce|ProduceAsync|PublishAsync|"
+           r"sendMessage|send_message|SendMessageAsync)\s*\(|\.(?:delay|apply_async)\s*\(")
+MSG_IN = re.compile(r"\b(?:channel|ch|chan|\w*[Cc]onsumer|\w*[Ss]ubscriber)\.(?:consume|basic_consume|Consume|subscribe|"
+                    r"Subscribe|run)\s*\(|@(?:RabbitListener|KafkaListener|JmsListener|SqsListener|StreamListener)\b|"
+                    r"@(?:EventPattern|MessagePattern|Process)\s*\(")
+MSG_DECL = re.compile(r"\bnew\s+Queue\s*\(|\bQueueDeclare\s*\(|\bassertQueue\s*\(|\bqueue_declare\s*\(|\bsetQueueNames?\s*\(")
+STR_CONST = re.compile(r"\b([A-Za-z_]\w*)\s*[:=]\s*(?:util\.format\(\s*|String\.format\(\s*|fmt\.Sprintf\(\s*)?"
+                       r"(['\"`])([^'\"`\n]{1,200})\2")
+NAME_LIT = re.compile(r"(['\"])([\w.\-/:#]{2,100})\1")
+IO = [("http", re.compile(HTTP)), ("db", re.compile(DB)), ("msg", re.compile(MSG_OUT))]
+IO_LANG = {"go": [("http", re.compile(GO_HTTP)), ("db", re.compile(GO_DB))]}  # en plus des motifs communs
 URL_ARG = re.compile(r"\s*[$@fr]{0,2}(['\"`])((?:\\.|(?!\1).)*)\1")  # 'url', "url", `url`, f"url", $"url"
 ROUTE = re.compile(r"(GET|POST|PUT|PATCH|DELETE|ALL|REQUEST|route) (/?\S*)$")  # libellés de points d'entrée HTTP
 LOADER = re.compile(r"DataLoader|\b\w*[lL]oader\w*\.load(?:Many|_many)?\s*\(|@BatchMapping")
@@ -81,15 +97,20 @@ def map_file(path, lang, lines, models=None, lazy=None, targets=None):
     Renvoie (fonctions, renvois) ; renvois = [(nom de fonction, libellé d'entrée)] pour les gestionnaires nommés."""
     file = str(path)
     # requêtes via les modèles ORM du projet (detect.model_rx), accès aux relations paresseuses (detect.lazy_rx)
-    io_rx = IO + [("db", rx) for rx in (models, lazy) if rx]
+    io_rx = IO + IO_LANG.get(lang, []) + [("db", rx) for rx in (models, lazy) if rx]
     group = "js" if lang == "js" else lang
     module = {"name": f"<module {path.name}>", "file": file, "lang": group, "start": 1, "end": len(lines),
               "entry": None, "calls": [], "io": []}
+    module["consts"] = {}
+    for line in lines:  # constantes de chaîne : NOM = "valeur" (URL de base, nom de file), pour la couche 3
+        for c in STR_CONST.finditer(line):
+            module["consts"].setdefault(c.group(1), c.group(3))
     funcs, refs, scopes = [module], [], []
     pending, entry, prefix = None, None, ""
     deco_dumps, prop = [], False  # décorateurs Python en attente du `def` : @marshal_with(schéma), @property
 
     def label(verb, route):
+        verb = {"HANDLE": "ALL", "HANDLEFUNC": "ALL"}.get(verb.upper(), verb)
         route = (route or "").strip("/")
         if prefix.strip("/"):
             route = f"{prefix.strip('/')}/{route}".rstrip("/")
@@ -116,6 +137,12 @@ def map_file(path, lang, lines, models=None, lazy=None, targets=None):
             m = rx.search(code)
             if m:
                 verb = m.group(1)
+                if MSG_IN.search(code):  # @RabbitListener(queues = "x") : le libellé porte la file
+                    names = msg_names(code[m.end():])
+                    entry = f"{verb} {','.join(names)}" if names else verb
+                    continue
+                rm = re.search(r"RequestMethod\.(\w+)", code) if verb == "Request" else None
+                verb = rm.group(1) if rm else verb  # Spring : @RequestMapping(method = RequestMethod.GET)
                 if lang == "py" and verb in ("route", "api_route"):  # Flask / FastAPI : verbe dans methods=, GET par défaut
                     mm = re.search(r"methods\s*=\s*[\[(]\s*['\"](\w+)", code)
                     verb = mm.group(1) if mm else "GET"
@@ -134,14 +161,17 @@ def map_file(path, lang, lines, models=None, lazy=None, targets=None):
             prop = prop or bool(PROPERTY.match(code))
         name = None
         inline = ENTRY_INLINE.get(lang)
-        m = inline.search(code) if inline else None
+        m = next((x for rx in (inline if isinstance(inline, list) else [inline] if inline else []) for x in [rx.search(code)] if x), None)
         if m and lang == "py":  # urls.py : path("route", views.fonction)
             refs.append((m.group(2).split(".")[-1], f"route {m.group(1) or '/'}"))
         elif m:
-            lab = label(m.group(1), m.group(2))
-            named = re.search(r",\s*([\w.]+)\s*\)\s*;?\s*$", bare)
+            lab = label(m.group(1), m.group(2) + ("/**" if "PathPrefix" in m.group(0) else ""))
+            named = re.search(r",\s*([\w.]+)\s*\)\s*;?\s*$", bare) or \
+                (re.search(r"\.Handler(?:Func)?\(\s*([\w.]+)\s*\)\s*$", bare) if lang == "go" else None)
             if named and not named.group(1).startswith(("async", "function")):
                 refs.append((named.group(1).split(".")[-1], lab))
+            elif "{" not in bare:  # route sans corps sur la ligne (go-kit : .Handler(NewServer(…))) : la route existe quand même
+                open_func(f"<{lab}>", n, lab)
             else:  # gestionnaire en ligne : une fonction anonyme qui est elle-même le point d'entrée
                 name, entry = f"<{lab}>", lab
         if not name:
@@ -183,6 +213,10 @@ def map_file(path, lang, lines, models=None, lazy=None, targets=None):
             # récepteur d'une méthode : dernier maillon (this.orderService.x → orderService), pour la résolution
             current["calls"].append((callee, n, in_loop and _in_span(cm.start(), span), kind,
                                      recv.group(1).split(".")[-1] if kind == "method" else ""))
+        if MSG_IN.search(code) and not code.lstrip().startswith("@"):  # channel.consume("x", handler)
+            current.setdefault("msg_in", []).append((n, msg_names(code)))
+        if MSG_DECL.search(code):
+            current.setdefault("msg_decl", []).append((n, msg_names(code)))
         if LOADER.search(code):  # DataLoader : les accès par élément sont regroupés
             current["loader"] = True
         kinds = set()
@@ -206,6 +240,11 @@ def map_file(path, lang, lines, models=None, lazy=None, targets=None):
                     v = re.search(r"(?i)(get|post|put|patch|delete)(?=Async|For|\s*\()", im.group(0)) \
                         or re.search(r"method\s*:\s*['\"`](\w+)", code)
                     io["url"], io["verb"] = (u.group(2) if u else None), (v.group(1).upper() if v else None)
+                    if not u:  # URL construite : expression du 1er argument, ou uri/url d'un objet d'options plus haut
+                        io["url_expr"], verb = url_expr(code, bare, im.end(), lines, n)
+                        io["verb"] = io["verb"] or verb
+                if kind == "msg":
+                    io["names"] = msg_names(code[im.end():])
                 current["io"].append(io)
 
         # ouverture effective des fonctions à accolades (signature sur plusieurs lignes possible)
@@ -248,6 +287,61 @@ def segments(path):
     """/api/orders/${id}?x=1 → ['api', 'orders', '*'] : paramètres (${id}, {id}, :id, <int:id>, (?P<id>…)) en « * »."""
     path = re.sub(r"^\w+://[^/]*", "", path.split("?")[0].split("#")[0])
     return ["*" if re.search(r"[${<(:]", seg) else seg.lower() for seg in path.split("/") if seg]
+
+
+def msg_names(text):
+    """Noms de file ou de topic d'une ligne : littéraux, et identifiants (constantes résolues en couche 3)."""
+    lits = [m.group(2) for m in NAME_LIT.finditer(text)]
+    ids = [i.split(".")[-1] for i in re.findall(r"(?<![\w\"'.])((?:this\.)?[A-Za-z_][\w.]*)\s*(?=[,)}])", text)
+           if not re.match(r"(?:true|false|null|None|this)$", i)]
+    return lits + ["$" + i for i in ids]  # « $nom » : à résoudre par les constantes
+
+
+def url_expr(code, bare, start, lines, n):
+    """(expression, verbe) du 1er argument d'un appel HTTP ; si c'est un simple nom (options, url), sa définition plus
+    haut, et le `method:` de l'objet d'options. npm request sans objet d'options : GET."""
+    expr = code[start:call_end(bare, start, stop=",")].strip()
+    if not re.fullmatch(r"[A-Za-z_]\w*", expr):
+        return expr, "GET" if re.search(r"(?<![\w.$])request\s*\($", code[:start]) else None
+    found, verb = None, None
+    for back in range(n - 2, max(n - 25, -1), -1):
+        vm = re.search(r"\bmethod\s*:\s*['\"](\w+)", lines[back])
+        verb = verb or (vm.group(1).upper() if vm else None)
+        m = found or re.search(rf"(?:\b(?:uri|url|baseURL)\s*:|\b{expr}\s*=(?!=))\s*(.+?)[,;]?\s*$", lines[back])
+        if m and not found:
+            found = m
+            if re.search(rf"\b{expr}\s*=", lines[back]) and "{" not in m.group(1):
+                break  # var url = … : pas d'objet d'options
+        if found and re.search(rf"\b{expr}\s*=", lines[back]):
+            break  # début de l'objet d'options
+    return (found.group(1) if found else expr), verb
+
+
+def split_plus(expr):
+    """Termes d'une concaténation « a + 'b' + c », hors chaînes et parenthèses."""
+    bare, out, d, a = blank_strings(expr), [], 0, 0
+    for i, ch in enumerate(bare + "+"):
+        d += (ch in "([{") - (ch in ")]}")
+        if ch == "+" and d == 0:
+            out.append(expr[a:i].strip())
+            a = i + 1
+    return out
+
+
+def resolve_url(expr, consts):
+    """URL reconstruite : littéraux gardés, constantes du projet remplacées, le reste en « ${x} » (segment variable)."""
+    def const(name):
+        v = consts.get(name.split(".")[-1])
+        return re.sub(r"%[sdv]", "", v) if v else "${x}"
+    parts = []
+    for t in split_plus(expr or ""):
+        lit = re.fullmatch(r"(['\"`])(.*)\1", t, re.S)
+        if lit:
+            parts.append(re.sub(r"\$\{\s*([\w.]+)\s*\}", lambda m: const(m.group(1)), lit.group(2)) if lit.group(1) == "`" else lit.group(2))
+        else:
+            parts.append(const(t) if re.fullmatch(r"[\w.]+", t) else "${x}")
+    url = "".join(parts)
+    return url if re.search(r"/[^/$*]", re.sub(r"^\w+://[^/]*", "", url)) or re.match(r"\w+://", url) else None
 
 
 def serializers(files):
@@ -468,36 +562,69 @@ def serializer_chains(funcs, ser, lazy_names, io_path, entries_of, seen):
 
 
 def link_tiers(funcs, chains, io_path):
-    """Couche 3 : chaque appel HTTP à URL littérale est raccordé aux routes serveur dont le chemin termine l'URL
-    (le client peut porter un préfixe : base URL, /api monté ailleurs). On ne garde que les raccords où un côté
-    boucle : N appels clients, ou une boucle d'I/O dans la route (chaînes de la couche 2), ou les deux (N×M)."""
+    """Couche 3 : chaque appel HTTP client est raccordé aux routes serveur dont le chemin termine l'URL (le client peut
+    porter un préfixe : base URL, /api monté ailleurs). URL littérale, ou reconstruite depuis une expression avec les
+    constantes du projet (endpoints.ordersUrl + "/orders/" + id) ; un hôte connu (http://user/…) restreint aux routes
+    du service de ce nom ; une route PathPrefix (/x/**) accepte tout ce qui suit. On ne garde que les raccords où un
+    côté boucle : N appels clients, ou une boucle d'I/O dans la route (chaînes de la couche 2), ou les deux (N×M).
+    Messages : chaque producteur (I/O « msg ») est raccordé aux consommateurs de la même file ou du même topic
+    (@RabbitListener, channel.consume…), sinon à la déclaration de la file ; tous gardés."""
+    consts, clash = {}, set()
+    for f in funcs:
+        for k, v in f.get("consts", {}).items():
+            if consts.setdefault(k, v) != v:
+                clash.add(k)
+    for k in clash:  # même nom, valeurs différentes selon le fichier : ambigu, non résolu
+        consts.pop(k)
     routes = []
     for f in funcs:
         m = ROUTE.match(f["entry"] or "")
         segs = segments(m.group(2)) if m else []
-        if any(x != "*" for x in segs):  # une route sans segment fixe (/:id) raccorderait n'importe quoi
+        if any(x not in ("*", "**") for x in segs):  # une route sans segment fixe (/:id) raccorderait n'importe quoi
             routes.append((None if m.group(1) in ("ALL", "REQUEST", "route") else m.group(1), segs, f))
     by_io, by_entry = defaultdict(list), defaultdict(list)
     for c in chains:
-        if c["path"][-1]["io"] == "http":
+        if c["path"][-1]["io"] in ("http", "msg"):
             by_io[(c["path"][-1]["file"], c["path"][-1]["line"])].append(c["id"])
         for e in c["entries"]:
             by_entry[e].append(c["id"])
-    links, stats = [], {"http_calls": 0, "no_literal_url": 0, "no_route": 0, "linked": 0}
+
+    def fits(segs, cs, anchored):
+        if segs and segs[-1] == "**":  # préfixe : /customers/** accepte /customers/42/cards
+            head = segs[:-1]
+            return len(cs) >= len(head) and all(r == "*" or r == t for r, t in zip(head, cs)) if anchored else \
+                any(all(r == "*" or r == t for r, t in zip(head, cs[i:])) for i in range(len(cs) - len(head) + 1))
+        if anchored:
+            return len(segs) == len(cs) and all(r == "*" or r == t for r, t in zip(segs, cs))
+        return len(segs) <= len(cs) and all(r == "*" or r == t for r, t in zip(segs, cs[len(cs) - len(segs):]))
+
+    def service_of(file, host):
+        return host in Path(file).parts or any(host in re.split(r"[-_.]", part) for part in Path(file).parts)
+
+    links, stats = [], {"http_calls": 0, "no_literal_url": 0, "built_url": 0, "no_route": 0, "linked": 0,
+                        "messages": 0, "messages_linked": 0}
     for f in funcs:
         for io in f["io"]:
             if io["kind"] != "http":
                 continue
             stats["http_calls"] += 1
-            if not io.get("url"):
+            url = io.get("url")
+            if not url and io.get("url_expr"):
+                url = resolve_url(io["url_expr"], consts)
+                stats["built_url"] += bool(url)
+            if not url:
                 stats["no_literal_url"] += 1
                 continue
-            cs = segments(io["url"])
-            while cs and cs[0] == "*":  # ${API_URL}/orders : la base variable ne compte pas
+            hm = re.match(r"\w+://([\w-]+)", url)
+            host = hm.group(1) if hm and hm.group(1) not in ("localhost",) and "${" not in hm.group(1) else None
+            cs = segments(url)
+            while cs and cs[0] == "*" and not host:  # ${API_URL}/orders : la base variable ne compte pas
                 cs = cs[1:]
-            hits = [(len(segs) == len(cs), g) for verb, segs, g in routes
-                    if g is not f and (not verb or not io["verb"] or verb == io["verb"]) and len(segs) <= len(cs)
-                    and all(r == "*" or r == t for r, t in zip(segs, cs[len(cs) - len(segs):]))]
+            cand = [(verb, segs, g) for verb, segs, g in routes
+                    if g is not f and (not verb or not io["verb"] or verb == io["verb"])]
+            if host and any(service_of(g["file"], host) for _, _, g in cand):
+                cand = [x for x in cand if service_of(x[2]["file"], host)]
+            hits = [(len(segs) == len(cs), g) for verb, segs, g in cand if fits(segs, cs, bool(host))]
             if not hits:
                 stats["no_route"] += 1  # API externe, ou route non reconnue
                 continue
@@ -508,13 +635,55 @@ def link_tiers(funcs, chains, io_path):
                 server = list(dict.fromkeys(by_entry.get(g["entry"], [])))
                 if not (client or server):
                     continue
-                links.append({"client": {"function": f["name"], "file": f["file"], "line": io["line"], "verb": io["verb"],
-                                         "url": io["url"], "text": io["text"]}, "client_chains": client,
+                links.append({"kind": "http", "client": {"function": f["name"], "file": f["file"], "line": io["line"],
+                                                         "verb": io["verb"], "url": url, "text": io["text"]},
+                              "client_chains": client,
                               "route": g["entry"], "handler": {"function": g["name"], "file": g["file"], "line": g["start"]},
                               "server_chains": server, "server_io": io_path(g), "ambiguous": len(targets) > 1,
                               "budget": ("N appels × M I/O par appel" if client and server else
                                          "N appels × " + ("I/O serveur" if io_path(g) else "I/O serveur non reconnue (à lire)")
                                          if client else "1 appel × M I/O")})
+
+    # messages : producteur → consommateur, par nom de file ou de topic
+    def names(raw):
+        return {consts.get(n[1:], None) if n.startswith("$") else n for n in raw} - {None}
+    consumers = defaultdict(list)  # nom → [(fonction, ligne, déclaration seulement)]
+    for g in funcs:
+        lab = g["entry"] or ""
+        if " " in lab and not ROUTE.match(lab):  # « RabbitListener shipping-task »
+            for n in names(lab.split(" ", 1)[1].split(",")):
+                consumers[n].append((g, g["start"], False))
+        for line, raw in g.get("msg_in", []):
+            for n in names(raw):
+                consumers[n].append((g, line, False))
+        for line, raw in g.get("msg_decl", []):
+            for n in names(raw):
+                consumers[n].append((g, line, True))
+    for f in funcs:
+        for io in f["io"]:
+            if io["kind"] != "msg":
+                continue
+            stats["messages"] += 1
+            for n in sorted(names(io.get("names", []))):
+                found = [c for c in consumers.get(n, []) if not c[2]] or consumers.get(n, [])
+                found = [c for c in found if package_root(c[0]["file"]) != package_root(f["file"])] or found
+                if all(c[2] for c in found):  # seulement des déclarations : une par service suffit
+                    found = list({package_root(c[0]["file"]): c for c in reversed(found)}.values())
+                if not found:
+                    continue
+                stats["messages_linked"] += 1
+                client = by_io.get((f["file"], io["line"]), [])
+                for g, line, decl in found[:MAX_DEFS]:
+                    server = [] if decl else list(dict.fromkeys(by_entry.get(g["entry"], []))) if g["entry"] else []
+                    links.append({"kind": "message", "client": {"function": f["name"], "file": f["file"], "line": io["line"],
+                                                                "verb": None, "url": n, "text": io["text"]},
+                                  "client_chains": client, "route": f"file {n}",
+                                  "handler": {"function": "(déclaration de la file : consommateur à lire)" if decl else g["name"],
+                                              "file": g["file"], "line": line},
+                                  "server_chains": server, "server_io": [] if decl else io_path(g), "ambiguous": len(found) > 1,
+                                  "budget": ("N messages × M I/O par message" if client and server else
+                                             "N messages" if client else "1 message × M I/O" if server else
+                                             "1 message × traitement à lire")})
     links.sort(key=lambda l: (not (l["client_chains"] and l["server_chains"]), not l["client_chains"], l["ambiguous"],
                               l["client"]["file"], l["client"]["line"]))
     for i, l in enumerate(links, 1):

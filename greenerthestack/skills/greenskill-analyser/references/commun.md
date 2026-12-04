@@ -117,6 +117,28 @@ Format de chaque règle : **Confirmer** (ce qu'il faut vérifier en lisant le co
 - **Corriger** : un `DataLoader` par requête HTTP (`dataloader` en JS, `aiodataloader` ou `strawberry.dataloader` en Python), `@BatchMapping` en Spring GraphQL, ou un chargement joint de la relation au niveau du parent.
 - **Mesurer** : compter les requêtes pour une requête GraphQL qui liste N parents avec ce champ.
 
+## COM-17 · Colonne de jointure, de filtre ou de tri sans index · I/O, CPU · moyen (élevé sur une grosse table très lue) · detect.py : oui (`.sql`, modèles SQLAlchemy, SQL des mappers, `@Select`, `@Query`, chaînes SQL)
+- **Confirmer** : la colonne sert bien dans une jointure, un `WHERE` ou un `ORDER BY` d'une requête fréquente (le candidat cite le premier usage vu), aucun index ne l'a en tête (vérifier les migrations suivantes et les index créés hors du dépôt, par un DBA ou un outil), et la table n'est pas minuscule par construction. Ne sont pas des faux positifs : la 2ᵉ colonne d'une clé primaire composée (`primary key(article_id, user_id)` n'indexe pas `user_id` seul), une clé étrangère SQLAlchemy ou JPA (ni l'un ni l'autre ne crée d'index). Sont des faux positifs : une clé étrangère **déclarée** sous MySQL/InnoDB (index créé automatiquement), un `ForeignKey` Django (`db_index=True` par défaut), une table de référence de quelques lignes.
+- **Pourquoi** : sans index, chaque requête parcourt toute la table (ou la jointure fait un produit filtré). Le coût croît avec la table, à chaque appel ; c'est souvent le 2ᵉ gain après les N+1 (spring : −20 % de CPU en plus des corrections du code).
+- **Corriger** : **une nouvelle migration** (`V2__index.sql`, `op.create_index`, `index=True` + migration Alembic), jamais une migration déjà appliquée. Un index composé quand filtre et tri vont ensemble (`comments(article_id, created_at)`). Avant d'écrire la migration :
+  1. chercher les **COM-19** sur la table : un index peut changer l'ordre de fait d'un `LIMIT` sans `ORDER BY`, donc le résultat ;
+  2. prendre les **instantanés avant** (étape 8 du SKILL.md) ;
+  3. dans la salve de questions (étape 5) : « ajouter un `ORDER BY` selon la spécification, ou garder l'ordre de fait ? ».
+- **Ne pas corriger si** : la table reste petite (référentiel), ou elle est surtout écrite et rarement lue (chaque index coûte à l'écriture).
+- **Mesurer** : en deux temps, **code puis index**, pour attribuer chaque gain ; `EXPLAIN` (ou `EXPLAIN ANALYZE`) avant/après sur la requête citée : un `Seq Scan` / `SCAN TABLE` qui devient un `Index Scan` / `SEARCH … USING INDEX`.
+
+## COM-18 · Jointures toujours faites pour des filtres optionnels · I/O, CPU · élevé · detect.py : non (à chercher dans le SQL dynamique)
+- **Chercher** : du SQL construit selon les paramètres (MyBatis `<if>`, `<where>`, query builders, `if (x) query.join(...)`) où les `JOIN` sont inconditionnels alors que les colonnes des tables jointes ne servent que dans un filtre conditionnel.
+- **Pourquoi** : sans filtre, la requête joint quand même toutes les tables, puis dédoublonne (`DISTINCT`) ; la liste la plus appelée (sans filtre) paie le coût maximal.
+- **Corriger** : rendre chaque jointure conditionnelle comme son filtre, ou remplacer jointure + `DISTINCT` par un `EXISTS` dans le `<if>`. Comparer les résultats par instantanés (doublons, ordre).
+- **Mesurer** : la requête sans filtre, avant/après (spring : −55 % de CPU à elle seule).
+
+## COM-19 · Pagination sans ordre : `LIMIT` sans `ORDER BY` · correction, garde-fou de COM-17 · faible · detect.py : oui (SQL lu, `.limit()` Python et JS)
+- **Confirmer** : la requête renvoie plusieurs lignes, sans tri qui les départage (y compris dans une variable de requête construite plus haut, ou sur une ligne de continuation). `LIMIT 1` sur une clé unique n'est pas concerné (déjà exclu par le script).
+- **Pourquoi** : ce n'est pas un gaspillage, c'est un **résultat qui dépend du plan d'exécution** : pages qui se chevauchent ou sautent des lignes, et qui changent dès qu'on ajoute un index (spring : `/articles/feed` renvoyait d'autres articles après la migration d'index).
+- **Corriger** : ajouter l'`ORDER BY` voulu par la spécification, avec une colonne unique en dernier pour départager (`created_at DESC, id`). Ça change le résultat : c'est une question de l'étape 5 (« corriger change le résultat : il devient juste »).
+- **Mesurer** : instantanés avant/après ; le tri doit pouvoir utiliser un index (COM-17).
+
 ---
 
 ## Mesurer, quel que soit le langage

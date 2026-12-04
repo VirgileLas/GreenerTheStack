@@ -5,7 +5,7 @@ description: >-
   ressources (CPU, mémoire, I/O, réseau, minutes de CI, temps de tests) et rend un jugement argumenté, gaspillage
   ou comportement inhabituel mais nécessaire, avec un score /100 par dépôt. Orchestre des sous-skills de faits :
   usages de la stack, flux d'appels du front à la base (N+1, N×M entre services), pipelines CI de tous outils,
-  tests Node.js, hygiène des dépôts, inventaire des accès en base. C#, Java, Python, JavaScript/TypeScript.
+  tests Node.js, hygiène des dépôts, inventaire des accès en base. C#, Java, Python, JavaScript/TypeScript, Go.
   Utiliser quand l'utilisateur demande de « réduire la consommation » ou l'impact écologique d'un code, un green
   audit, un audit d'écoconception ou de sobriété, ce qui gaspille du CPU, de la mémoire, des I/O ou du temps de CI,
   ou appelle /greenskill-analyser, sur un extrait, un fichier, un dossier, un dépôt ou plusieurs dépôts.
@@ -106,7 +106,7 @@ Invoque chaque sous-skill retenu (outil Skill) avec ses arguments.
 | `green-test-node` | `repo=<dépôt> out=<audit>/depots/<id>/findings/green-test-node.json profile=…` | idem ; **après** `green-ci`, dont il lit l'historique (`gha-stats.json`) pour chiffrer |
 | `greenskill-connecteur` | `connecteur=<audit>/db-connecteur.json` | les champs `metier` et `agregat` du fichier |
 
-`green-ci` et `green-test-node` se lancent pour chaque dépôt qui les a dans `specialists`. Un spécialiste listé mais absent de ce plugin (`green-docker`, `green-frontend`, `green-terraform`) : ne l'improvise pas, le score le comptera « non couvert » et le rapport le signale.
+`green-ci` et `green-test-node` se lancent pour chaque dépôt qui les a dans `specialists`. **Docker, front et IaC n'ont pas de spécialiste dans ce plugin** : `scan.py` les inscrit (`green-docker`, `green-frontend`, `green-terraform`) seulement pour que le score les compte « non couverts » et que le rapport le dise ; ne les improvise pas.
 
 **Gros volume** : un seul contexte sature.
 - Plus d'environ 3 lots d'un même type : un sous-agent par lot, 5 en parallèle au maximum, avec cette consigne (chemins absolus) :
@@ -212,7 +212,7 @@ Enregistre-le aussi dans `<audit>/report.md`.
 
 ## Score global : XX/100 — <Niveau>          (portée projet ; sinon omis)
 Niveaux : 85–100 Exemplaire · 70–84 Solide · 50–69 À consolider · 30–49 Fragile · <30 Critique
-Couverture : X/Y spécialistes exécutés. Si X < Y, écrire « score partiel » de façon visible, juste sous le score.
+Domaines notés : … (ligne de score.py). Couverture : X/Y spécialistes exécutés. Si X < Y, écrire « score partiel » de façon visible, juste sous le score.
 
 **Résumé** : N constats · x Gaspillage (dont y locaux, z structurels, c CI, t tests) · j Justifiés · m À mesurer · stack
 **Hypothèses** : réponses de l'utilisateur (ou « aucune, mode non interactif »)
@@ -249,8 +249,14 @@ Constat · quoi mesurer · comment (outil, compteur de requêtes, gh run list)
 
 ## Limites
 Fichiers ou langages non couverts, chaînes non suivies (noms ambigus), points d'entrée non identifiés,
-compteurs de la couche 3 (sans URL littérale, sans route trouvée), spécialistes non couverts (Docker, front, IaC,
-tests hors Node.js), checks non vérifiables.
+compteurs de la couche 3 (sans URL lisible, sans route trouvée, envois de messages non raccordés), spécialistes non couverts (Docker, front, IaC,
+tests hors Node.js), checks non vérifiables. Toujours, tant que c'est vrai :
+- fréquence supposée : le poids des flux vient des réponses de l'étape 0 ou d'hypothèses, pas de mesures de trafic ;
+- score = comptage de règles par domaine, pas un impact ; comparable seulement sur les mêmes domaines notés ;
+- résolution des appels par nom, sans types ; pas d'analyse de la base au-delà des index (plans d'exécution) ;
+- gains en requêtes, en CPU et en latence, sans conversion en énergie ni en carbone ;
+- si mesuré : base de mesure ≠ base de test (écarts constatés, ex. SQLite contre Postgres), environnement de mesure
+  (Docker Desktop, 1 CPU…).
 
 ## Points forts
 2 à 4 éléments à conserver.
@@ -262,12 +268,19 @@ En mode **analyser**, termine en proposant de corriger les gaspillages locaux, e
 
 ## Étape 8 — Corriger (gaspillages locaux, mode corriger ou sur demande)
 
-Un constat à la fois, par flux, du plus fréquent au moins fréquent :
-1. **Tests avant** : lance la suite existante (la commande est dans la fiche du langage, `references/`). S'il n'y a pas de test qui couvre le code, écris un petit test de caractérisation (même entrée, même sortie), ou dis que c'est impossible.
-2. **Correction** : diff minimal, comportement préservé, y compris l'ordre des résultats, la gestion des absents et des erreurs partielles (fiche d'appel, points 5 et 7).
-3. **Tests après** : même résultat. En cas d'échec, annule cette correction et signale-la.
-4. **Mesure** : de préférence le **nombre de requêtes ou d'appels par point d'entrée**, avant et après (log SQL, intercepteur). Sinon un micro-benchmark (`references/commun.md` et fiche du langage).
+Méthode et outils : `references/mesure.md`. Une fois pour toutes, avant la première correction :
+1. **Instantanés avant** des routes des flux à corriger, sur la vraie base seedée (`scripts/snapshots.py take`). Les suites de tests couvrent rarement la sérialisation, les filtres et les listes : dans les deux runs terrain, ce sont les instantanés qui ont prouvé « comportement identique hors corrections voulues ». Impossible (pas d'application lançable) : le dire, et compter sur le test de caractérisation de l'étape 2.
+2. **Tests avant** : lance la suite existante (la commande est dans la fiche du langage, `references/`). S'il n'y a pas de test qui couvre le code, écris un petit test de caractérisation (même entrée, même sortie), ou dis que c'est impossible.
+3. **Mesure avant** : le nombre de requêtes ou d'appels par point d'entrée (log SQL, enveloppes de `assets/bench/`) ; la charge seulement si on annonce un pourcentage de CPU (`scripts/mesure_charge.py`, sous la saturation).
+
+Puis un constat à la fois, par flux, du plus fréquent au moins fréquent :
+4. **Correction** : diff minimal, comportement préservé, y compris l'ordre des résultats, la gestion des absents et des erreurs partielles (fiche d'appel, points 5 et 7). Un index (COM-17) passe par une nouvelle migration, après avoir traité les COM-19 de la table.
+5. **Tests après** : même résultat. En cas d'échec, annule cette correction et signale-la.
+
+Enfin :
+6. **Instantanés après** et `snapshots.py diff` : « même ensemble, ordre différent » = ordre non garanti, à signaler ; tout autre écart sur une route corrigée annule la correction, sauf bug corrigé exprès et validé à l'étape 5.
+7. **Mesure après**, dans les mêmes conditions. Corrections de nature différente (code, puis index) : une mesure après chacune, pour attribuer le gain.
 
 Les corrections **structurelles** ne sont pas appliquées : décris-les précisément (nouvelle méthode ou nouvel endpoint, appelants à modifier) pour que l'équipe décide. Les corrections **CI** sont proposées en extrait de configuration, appliquées seulement si l'utilisateur le demande.
 
-Termine par un récapitulatif : corrections appliquées avec leur gain, corrections proposées, corrections écartées et pourquoi, état des tests.
+Termine par un récapitulatif : corrections appliquées avec leur gain, corrections proposées, corrections écartées et pourquoi, état des tests, résultat du diff des instantanés.

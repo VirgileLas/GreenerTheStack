@@ -2,7 +2,7 @@
 name: greenskill-stack
 description: >-
   Sous-skill de greenskill-analyser, couche 1 : établit les FAITS sur les mauvais usages propres à une stack
-  (C#, Java, Python, JavaScript/TypeScript : concaténation en boucle, recherches O(n²), regex ou clients HTTP
+  (C#, Java, Python, JavaScript/TypeScript, Go : concaténation en boucle, recherches O(n²), regex ou clients HTTP
   recréés, I/O synchrones ou non bufferisées, copies répétées, N+1 visibles ligne à ligne…), sans rendre de
   verdict : le jugement est fait par greenskill-analyser. Utiliser quand greenskill-analyser l'appelle, ou quand
   l'utilisateur demande seulement de vérifier les usages de la stack d'un extrait, d'un fichier ou d'un dossier,
@@ -32,8 +32,10 @@ Lis `<analyser>/references/commun.md` et la fiche de chaque langage de la cible.
 | `.java` | `java.md` |
 | `.py` | `python.md` |
 | `.js .mjs .cjs .jsx .ts .tsx` | `javascript.md` |
+| `.go` | `go.md` |
+| `.sql`, mappers `.xml` (COM-17, COM-19) | `commun.md` seule |
 
-Pour un autre langage (Go, PHP, Kotlin…), applique `commun.md` et les équivalents évidents des fiches, et signale qu'il n'y a pas de fiche dédiée.
+Pour un autre langage (PHP, Kotlin, Ruby, Rust…), applique `commun.md` et les équivalents évidents des fiches, et signale qu'il n'y a pas de fiche dédiée.
 
 Sur un **extrait**, il n'y a pas de script : parcours toi-même les règles des fiches, y compris celles marquées « detect.py : non ».
 

@@ -107,4 +107,13 @@ bare = {"ecosystems": [], "project_types": [], "containers": {"dockerfiles": [],
         "languages": {}, "iac": []}
 assert route({**bare, "ci": ["jenkins", "bitbucket"]}) == ["green-ci"] and route({**bare, "ci": []}) == [], route({**bare, "ci": ["jenkins"]})
 
+# instantanés : même ensemble dans un autre ordre ≠ vrai changement ; clés ignorées
+from snapshots import compare  # noqa: E402
+out = []
+compare({"tags": ["a", "b"], "n": 1, "token": "x"}, {"tags": ["b", "a"], "n": 2, "token": "y"}, "", {"token"}, out)
+assert out == [".n : 1 → 2", ".tags : même ensemble, ordre différent (2 éléments)"], out
+out = []
+compare({"l": [{"id": 1, "t": 5}]}, {"l": [{"id": 1, "t": 6}]}, "", {"t"}, out)
+assert out == [], out
+
 print("ok")

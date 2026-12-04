@@ -1,6 +1,6 @@
 # Contrat des spécialistes — juge ↔ spécialistes
 
-Tout skill spécialiste (`green-ci`, `green-test-node`, et ceux à venir : `green-docker`, `green-frontend`…) respecte ce contrat, comme les checks d'hygiène produits par `scan.py` et ceux que `score.py` tire des verdicts sur le code. C'est ce qui permet au juge (`greenskill-analyser`) de consolider les constats, de les noter et de comparer les dépôts dans le temps.
+Tout skill spécialiste (dans ce plugin : `green-ci` et `green-test-node`) respecte ce contrat, comme les checks d'hygiène produits par `scan.py` et ceux que `score.py` tire des verdicts sur le code. C'est ce qui permet au juge (`greenskill-analyser`) de consolider les constats, de les noter et de comparer les dépôts dans le temps.
 
 ## 1. Invocation
 
@@ -76,7 +76,9 @@ Le spécialiste :
 | `data` | jobs planifiés, chargements complets, formats, rétention |
 | `infra` | IaC : dimensionnement, environnements toujours allumés, rétention des logs et du stockage |
 
-Un spécialiste peut noter plusieurs domaines. `green-node`, par exemple, couvre `deps` et `runtime`.
+Un spécialiste peut noter plusieurs domaines.
+
+**Producteurs dans ce plugin** : `repo` (`scan.py`), `runtime` (verdicts du juge sur le code, via `score.py`), `ci` (`green-ci`), `tests` (`green-test-node`, Node.js seulement). Les domaines `container`, `deps`, `frontend`, `data` et `infra` n'ont **pas encore de spécialiste** : `scan.py` détecte quand un dépôt en relèverait (`green-docker`, `green-frontend`, `green-terraform` dans `specialists`) pour que le rapport les liste en « non couvert » et écrive « score partiel », jamais pour les noter. Le score affiche les domaines notés.
 
 ## 5. Priorité et effort
 

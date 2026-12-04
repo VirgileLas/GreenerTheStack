@@ -183,7 +183,8 @@ def main():
          for r, cs in by_rule.items() if len({c["repo"] for c in cs}) >= 2),
         key=lambda s: -s["global_gain"])
 
-    summary = {"global_score": global_score, "coverage": [ran, planned], "level": None if global_score is None else level(global_score),
+    doms = sorted({d for r in repos for d in r["domains"]})
+    summary = {"global_score": global_score, "coverage": [ran, planned], "domains_scored": doms, "level": None if global_score is None else level(global_score),
                "repos": repos, "actions": failing, "systemic": systemic, "warnings": warnings}
     (audit / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))
 
@@ -192,9 +193,9 @@ def main():
         print("## Score global : non calculable (aucun check noté)")
     else:
         print(f"## Score global : {global_score:.0f}/100 — {level(global_score)} ({len(scored)} dépôt(s) notés)")
+        print(f"Domaines notés : {', '.join(doms)} (deux scores ne se comparent que sur les mêmes domaines)")
         print(f"Couverture : {ran}/{planned} spécialistes exécutés"
               + (" — **score partiel**, les domaines non audités sont absents du calcul\n" if ran < planned else "\n"))
-    doms = sorted({d for r in repos for d in r["domains"]})
     print("| Dépôt | Type | Score | " + " | ".join(doms) + " |")
     print("|---|---|---|" + "---|" * len(doms))
     for r in repos:

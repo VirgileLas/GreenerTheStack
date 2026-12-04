@@ -80,7 +80,7 @@ IAC_FILES = {"Pulumi.yaml": "pulumi", "serverless.yml": "serverless", "cdk.json"
 MONOREPO_FILES = {"pnpm-workspace.yaml": "pnpm-workspaces", "nx.json": "nx", "turbo.json": "turbo",
                   "lerna.json": "lerna", "go.work": "go-workspace"}
 
-CODE_LANGS = {"JavaScript", "TypeScript", "Python", "Java", "C#"}  # langages couverts par les fiches de greenskill
+CODE_LANGS = {"JavaScript", "TypeScript", "Python", "Java", "C#", "Go"}  # langages couverts par les fiches de greenskill
 BASE_WEIGHTS = {"repo": 10, "ci": 20, "container": 10, "deps": 15, "runtime": 20, "tests": 15,
                 "frontend": 15, "data": 15, "infra": 10}
 TYPE_WEIGHTS = {"api": {"runtime": 25}, "frontend": {"frontend": 25, "runtime": 10},

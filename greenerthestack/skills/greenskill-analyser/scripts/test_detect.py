@@ -100,9 +100,35 @@ async function load(ids: string[], known: string[]) {
     other.push(id);
   });
 }''', {("JS-01", 4), ("COM-01", 4), ("JS-03", 7), ("JS-02", 8), ("JS-04", 9), ("JS-06", 11)}),
+
+    "demo.go": ('''
+package demo
+
+var reKey = regexp.MustCompile(`^k`)   // variable de paquet : rien
+
+func Save(db *sqlx.DB, c *mgo.Collection, items []Item) (string, error) {
+	defer db.Close()                       // hors boucle : rien
+	out := ""
+	for _, it := range items {
+		out += it.Name + ","                 // GO-01
+		_, err := c.UpsertId(it.ID, it)      // COM-02 (mgo)
+		f, _ := os.Open(it.Path)             // COM-04
+		defer f.Close()                      // GO-05
+		go notify(it)                        // GO-07
+		re := regexp.MustCompile("x")        // GO-02
+		_ = re
+	}
+	client := &http.Client{}                // GO-03
+	rows, err := db.Query("SELECT id FROM t")   // GO-06 : jamais fermé
+	ok, err := db.Query("SELECT 1")
+	defer ok.Close()
+	_ = reKey.MatchString(out)
+	return out, err
+}''', {("GO-01", 10), ("COM-02", 11), ("COM-04", 12), ("GO-05", 13), ("GO-07", 14), ("GO-02", 15),
+      ("GO-03", 18), ("GO-06", 19)}),
 }
 
-LANG = {".cs": "cs", ".java": "java", ".py": "py", ".ts": "js"}
+LANG = {".cs": "cs", ".java": "java", ".py": "py", ".ts": "js", ".go": "go"}
 failed = False
 with tempfile.TemporaryDirectory() as tmp:
     for name, (src, expected) in CASES.items():
@@ -242,7 +268,8 @@ with tempfile.TemporaryDirectory() as tmp:
     users = by_route.get("GET /users")  # /users?id=… en boucle → route qui appelle une API en boucle : N×M
     assert users and users["client_chains"] and py["id"] in users["server_chains"], x
     # stripe et https://x/… : API externes ; fetch(p) : URL non littérale
-    assert x["stats"] == {"http_calls": 5, "no_literal_url": 1, "no_route": 2, "linked": 2}, x["stats"]
+    assert x["stats"] == {"http_calls": 5, "no_literal_url": 1, "built_url": 0, "no_route": 2, "linked": 2,
+                          "messages": 0, "messages_linked": 0}, x["stats"]
     assert lines["id"] in ("XFLUX-001", "XFLUX-002"), x  # les N×M d'abord
     # consolidation : la chaîne serveur confirmée, atteinte depuis une boucle du front, devient L2+L3 et passe en tête
     with tempfile.TemporaryDirectory() as lots:  # hors de la cible, nettoyé
@@ -629,5 +656,148 @@ with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outd
     assert ent["tags"]["lectures"] == 1 and ent["tags"]["ecritures"] == 0 and ent["tags"]["en_boucle"], ent["tags"]
     assert ent["article_tags"]["lectures"] == 1 and ent["article_tags"]["ecritures"] == 1, ent["article_tags"]
     assert not any(s["acces_non_attribues"] for s in c["services"]), c["services"]
+
+# --- schéma et SQL : index manquants (COM-17), pagination sans ordre (COM-19) ---
+SCHEMA = {
+    "db/migration/V1__init.sql": """create table users (id varchar(255) primary key, username varchar(255) UNIQUE, bio text);
+create table articles (
+  id varchar(255) primary key,
+  user_id varchar(255),
+  title varchar(255),
+  created_at TIMESTAMP NOT NULL
+);
+create table favorites (
+  article_id varchar(255) not null,
+  user_id varchar(255) not null,
+  primary key(article_id, user_id)
+);
+create table tags (id varchar(255) primary key, name varchar(255) not null, uuid varchar(36));
+-- create table ghost (owner_id int);
+""",
+    "db/migration/V2__idx.sql": "create index if not exists idx_fav_user on favorites(user_id);\n",
+    "mapper/ArticleMapper.xml": """<mapper namespace="io.x.ArticleMapper">
+    <update id="update">
+        update articles <set><if test="title != null">title = #{title},</if></set> where id = #{id}
+    </update>
+    <select id="byTag" resultType="string">
+        select A.id from articles A left join tags T on T.name = #{tag} order by A.created_at desc limit #{n}
+    </select>
+    <select id="feed" resultType="string">
+        select id from articles where user_id = #{u} limit #{offset}, #{n}
+    </select>
+    <select id="one" resultType="string">select id from articles where user_id = #{u} limit 1</select>
+</mapper>""",
+    "models.py": """from sqlalchemy import Column, ForeignKey, Integer, String, Table
+assoc = Table("assoc",
+              Column("left_id", Integer, ForeignKey("users.id"), primary_key=True),
+              Column("right_id", Integer, ForeignKey("tags.id"), primary_key=True))
+def ref(table):
+    return Column(ForeignKey(table + ".id"))
+class Post(Model):
+    __tablename__ = "posts"
+    id = Column(Integer, primary_key=True)
+    owner_id = ref("users")
+    slug = Column(String, unique=True)
+    status = Column(String)
+    rank = Column(Integer, index=True)
+    def run(self, q):
+        Post.query.filter_by(status=q).first()
+        Post.query.order_by(Post.rank).limit(10).all()
+        Post.query.filter(Post.slug == q).limit(5).all()
+        rows = Post.query.order_by(Post.id)
+        return rows.limit(20).all()
+""",
+}
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for name, code in SCHEMA.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(code)
+    r = json.loads(subprocess.run([sys.executable, DETECT, root, "--json"], capture_output=True, text=True).stdout)
+    got = {(Path(h["file"]).name, h["line"], h["rule"]) for h in r["results"] if h["rule"] in ("COM-17", "COM-19")}
+    want = {("V1__init.sql", 4, "COM-17"),      # articles.user_id : clé étrangère (nom)
+            ("V1__init.sql", 6, "COM-17"),      # articles.created_at : tri
+            ("V1__init.sql", 13, "COM-17"),     # tags.name : jointure ; uuid n'est pas une clé étrangère
+            ("ArticleMapper.xml", 9, "COM-19"),  # feed : LIMIT sans ORDER BY (limit 1 : rien)
+            ("models.py", 4, "COM-17"),         # assoc.right_id : 2e colonne de la clé primaire
+            ("models.py", 10, "COM-17"),        # owner_id = ref(...) : assistant de clé étrangère sans index
+            ("models.py", 12, "COM-17"),        # status : filter_by ; slug unique, rank indexé : rien
+            ("models.py", 17, "COM-19")}        # .limit sans order_by ; rows est triée : rien
+    # favorites.user_id : couvert par V2 ; favorites.article_id : tête de clé primaire ; title : affecté (SET), pas filtré
+    if got != want:
+        failed = True
+        print(f"FAIL schéma : manquants {sorted(want - got)}, en trop {sorted(got - want)}")
+
+# --- couche 3 étendue : URL construites avec les constantes du projet, hôte = service, PathPrefix, files de messages ---
+TIERS = {
+    "front/package.json": "{}",
+    "front/endpoints.js": 'module.exports = { cartsUrl: util.format("http://carts%s/carts", domain), userUrl: "http://user" };\n',
+    "front/cart.js": """function sync(ids) {
+  for (const id of ids) {
+    var options = {
+      uri: endpoints.cartsUrl + "/" + id + "/items",
+      method: 'POST',
+    };
+    request(options, function (e, r, b) {});
+    request(endpoints.userUrl + "/customers/" + id + "/cards", function (e, r, b) {});
+  }
+}
+""",
+    "carts/pom.xml": "",
+    "carts/ItemsController.java": """@RequestMapping(value = "/carts/{customerId}/items")
+class ItemsController {
+    @RequestMapping(method = RequestMethod.GET)
+    public List<Item> getItems(String customerId) { return repo.findAll(); }
+    @RequestMapping(method = RequestMethod.POST)
+    public Item addToCart(String customerId, Item item) {
+        for (Item i : items) { itemRepository.save(i); }
+        return item;
+    }
+}
+""",
+    "other/pom.xml": "",
+    "other/Items.java": """class Items {
+    @PostMapping("/carts/{id}/items")
+    public Item add(String id) { for (Item i : x) { repo.save(i); } return null; }
+}
+""",
+    "user/go.mod": "module user\n",
+    "user/transport.go": """package user
+func MakeHandler() {
+	r.Methods("GET").PathPrefix("/customers").Handler(httptransport.NewServer(e.GetEndpoint))
+}
+""",
+    "ship/pom.xml": "",
+    "ship/Shipping.java": """class Shipping {
+    static final String QUEUE = "shipping-task";
+    @PostMapping("/shipping")
+    public void post(List<Shipment> all) {
+        for (Shipment s : all) { rabbitTemplate.convertAndSend(QUEUE, s); }
+    }
+}
+""",
+    "worker/pom.xml": "",
+    "worker/Consumer.java": """class Consumer {
+    @RabbitListener(queues = "shipping-task")
+    public void handle(Shipment s) { for (Line l : s.lines) { lineRepository.save(l); } }
+}
+""",
+}
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for name, code in TIERS.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(code)
+    x = json.loads(subprocess.run([sys.executable, DETECT, root, "--json", "--projet"], capture_output=True, text=True).stdout)["xflows"]
+    got = {(l["kind"], Path(l["client"]["file"]).name, l["client"]["line"], l["route"], l["handler"]["function"]) for l in x["links"]}
+    want = {("http", "cart.js", 7, "POST /carts/{customerid}/items", "addToCart"),  # options.uri + method, hôte carts : pas other/
+            ("http", "cart.js", 8, "GET /customers/**", "<GET /customers/**>"),    # hôte user, PathPrefix
+            ("message", "Shipping.java", 5, "file shipping-task", "handle")}     # constante QUEUE → @RabbitListener
+    got = {(k, f, n, r.lower(), h) for k, f, n, r, h in got}
+    want = {(k, f, n, r.lower(), h) for k, f, n, r, h in want}
+    if got != want:
+        failed = True
+        print(f"FAIL couche 3 étendue : manquants {sorted(want - got)}, en trop {sorted(got - want)}")
+    assert x["stats"]["built_url"] == 2 and x["stats"]["messages_linked"] == 1, x["stats"]
 
 sys.exit(1 if failed else print("ok"))

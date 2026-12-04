@@ -8,7 +8,8 @@ Couche 1 : candidats locaux par langage (C#, Java, Python, JS/TS), rattachés à
 d'entrée. Couche 2a (flows.py) : chaînes « entrée → … → boucle → appel → … → I/O » à travers les fichiers.
 Couche 3 (--projet) : appels HTTP clients raccordés aux routes serveur, entre paquets (front → API → BDD).
 Tout est CANDIDAT : l'agent établit les faits (SKILL.md, étape 3) puis juge. Résolution des appels par nom, sans
-types : approximative, chaque chaîne doit être lue.
+types : approximative, chaque chaîne doit être lue. Python est lu par son arbre syntaxique (pyast.py : boucles,
+compréhensions, chaînes, classes), avec repli sur les regex si le fichier ne se parse pas ; les autres langages par regex.
 """
 import argparse
 import hashlib
@@ -20,6 +21,9 @@ import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # pyast, à côté (fonctionne aussi en python3 -I)
+import pyast  # noqa: E402
 
 SKIP_DIRS = {".git", "node_modules", "bin", "obj", "target", "dist", "build", "out", ".next", ".nuxt", "coverage",
              ".venv", "venv", "env", "__pycache__", ".tox", "vendor", "packages", "migrations", ".gradle", ".idea",
@@ -98,7 +102,11 @@ MODEL_METHODS = {
 
 
 def py_classes(text):
-    """[(nom, [bases], corps)] des classes d'un fichier Python (corps : lignes plus indentées que `class`)."""
+    """[(nom, [bases], corps)] des classes d'un fichier Python (corps : lignes plus indentées que `class`).
+    Lu par l'AST (pyast) ; regex en repli si le fichier ne se parse pas."""
+    found = pyast.classes(text)
+    if found is not None:
+        return found
     out, lines = [], text.splitlines()
     for m in PY_CLASS.finditer(text):
         start, ind = text.count("\n", 0, m.start()) + 1, len(m.group(1))
@@ -337,7 +345,7 @@ RULES = {
     ],
     "py": [
         ("PY-01", "moyen", True, r"\b\w+\s*\+=[^\n]*[\"']|\b\w+\s*\+=\s*str\s*\("),
-        ("PY-02", "élevé", True, r"\b(?:if|elif|while|and|or|not)\b(?:(?!\bfor\b)[^#])*?\bin\s+(?P<c>[\w.]+)"),
+        ("PY-02", "élevé", True, r"(?:^|\b(?:if|elif|while|and|or|not)\b)(?:(?!\bfor\b)[^#])*?\bin\s+(?P<c>[\w.]+)"),
         ("PY-03", "élevé", False, r"\.iterrows\s*\(|\.itertuples\s*\(|\.apply\s*\([^)]*axis\s*=\s*1"),
         ("PY-04", "élevé", True, r"\b(?:pd\.concat|np\.(?:append|concatenate|vstack|hstack))\s*\("),
         ("PY-05", "faible", False, r"\b(?:sum|min|max|any|all|set|tuple)\s*\(\s*\[[^\]]*\bfor\b"),
@@ -477,12 +485,32 @@ def _statement(stmts, text, whole=False):
     return stack if whole else stack[-1]
 
 
+def walk_py_ast(lines, tree):
+    """walk() pour Python, d'après l'arbre syntaxique : ce qui s'exécute à chaque tour vient de pyast.loop_regions."""
+    regions, skip = pyast.loop_regions(tree, lines), pyast.string_lines(tree)
+    for n, line in enumerate(lines, 1):
+        if n in skip:
+            continue
+        bare = blank_strings(line)
+        code = line[:bare.index("#")] if "#" in bare else line
+        if not code.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        spans = sorted((max(a, 0), min(b, len(code))) for a, b in regions.get(n, []) if min(b, len(code)) > a)
+        whole = any(a <= indent and b >= len(code.rstrip()) for a, b in spans)
+        yield n, code, bool(spans), None if whole or not spans else spans, indent, indent
+
+
 def walk(lines, lang):
     """Parcours commun aux deux couches. Pour chaque ligne de code (commentaires et docstrings exclus), produit
     (n, code, dans_une_boucle, span, niveau_avant, niveau_après). span : sur l'en-tête d'une boucle, les plages
     [(début, fin)] qui s'exécutent à chaque itération (None : toute la ligne). niveau : indentation (Python) ou profondeur d'accolades (autres langages)."""
     if lang == "py":
-        loops, triple = [], None
+        tree = pyast.parse("\n".join(lines))
+        if tree is not None:
+            yield from walk_py_ast(lines, tree)
+            return
+        loops, triple = [], None  # repli regex : fichier qui ne se parse pas (Python 2…)
         for n, line in enumerate(lines, 1):
             if triple:
                 if triple in line:

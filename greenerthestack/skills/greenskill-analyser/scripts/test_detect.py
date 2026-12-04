@@ -82,6 +82,41 @@ def report(rows, seen_list: list, df):
     return out
 ''', {("PY-01", 6), ("PY-02", 7), ("COM-02", 9), ("PY-05", 10), ("PY-02", 11), ("PY-03", 12)}),
 
+    "ast_demo.py": ('''
+def models_and_rows(db, ids, seen: list):
+    for model, path in (
+        (Site, "site"),                                  # itérable sur plusieurs lignes : évalué une fois
+        (Tenant, "tenant"),
+    ):
+        pks = model.objects.filter(path=path)            # COM-02 : corps d'un for à en-tête multi-lignes
+    rows = [
+        db.execute(i)                                    # COM-02 : élément d'une compréhension multi-lignes
+        for i in ids
+        if i not in seen                                 # PY-02 : filtre, sans le mot if dans la plage
+    ]
+    total = sum(
+        db.query(i)                                      # COM-02 : générateur passé à sum
+        for i in ids
+    )
+    names = list(map(lambda i: db.get(i), ids))          # COM-02 : lambda appelée par élément
+    for i in ids:
+        def later():
+            return db.get(i)                             # corps d'une fonction définie dans la boucle : rien
+    sql = """
+        for x in y: db.get(x)
+    """                                                  # chaîne multi-lignes : rien
+    while db.get(1):                                     # COM-02 : condition du while
+        pass
+    return rows
+''', {("COM-02", 7), ("COM-02", 9), ("PY-02", 11), ("COM-02", 14), ("COM-02", 17), ("COM-02", 24)}),
+
+    "py2.py": ('''
+def legacy(db, ids):
+    print "pas du Python 3"
+    for i in ids:
+        db.get(i)                                        # repli regex : toujours vu
+''', {("COM-02", 5)}),
+
     "demo.ts": ('''
 async function load(ids: string[], known: string[]) {
   for (const id of ids) {
